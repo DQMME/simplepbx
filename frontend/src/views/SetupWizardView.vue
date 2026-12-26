@@ -3,6 +3,7 @@ import { computed, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { Check, Sun, Moon } from 'lucide-vue-next'
+import BrandLogo from '@/components/common/BrandLogo.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useThemeStore } from '@/stores/theme'
 import { useToastStore } from '@/stores/toast'
@@ -155,16 +156,14 @@ async function finishSetup(): Promise<void> {
         :aria-label="t('topbar.theme')"
         @click="theme.cycle()"
       >
-        <Moon v-if="theme.resolved === 'dark'" class="h-4 w-4" />
-        <Sun v-else class="h-4 w-4" />
+        <Moon v-if="theme.resolved === 'dark'" class="h-4 w-4 shrink-0" />
+        <Sun v-else class="h-4 w-4 shrink-0" />
       </button>
     </div>
 
     <div class="w-full max-w-xl">
       <div class="mb-6 flex items-center gap-3">
-        <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-zinc-900 dark:bg-zinc-800">
-          <span class="h-2.5 w-2.5 rounded-full bg-emerald-500" />
-        </div>
+        <BrandLogo :size="40" />
         <div>
           <h1 class="text-xl font-semibold tracking-tight text-ink">{{ t('auth.setupTitle') }}</h1>
           <p class="text-sm text-ink-muted">{{ t('auth.setupSubtitle') }}</p>

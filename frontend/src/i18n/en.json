@@ -155,7 +155,27 @@
     "setupSummaryBody": "SimplePBX will create your admin account, save network defaults, and prepare the Asterisk dialplan.",
     "setupSuccess": "Setup completed. Welcome to SimplePBX.",
     "setupNetworkWarning": "Account created, but network defaults could not be saved. Review Settings.",
-    "setupDemoWarning": "Demo extensions could not all be created. Check Extensions."
+    "setupDemoWarning": "Demo extensions could not all be created. Check Extensions.",
+    "passkey": {
+      "or": "or",
+      "signInWithPasskey": "Sign in with passkey",
+      "cancelled": "Passkey prompt cancelled.",
+      "unsupported": "Passkeys are not supported in this browser or on this address.",
+      "failed": "Passkey sign-in failed."
+    },
+    "twoFactor": {
+      "title": "Two-factor verification",
+      "subtitle": "Confirm your sign-in using a passkey, authenticator code, or recovery code.",
+      "verifyWithPasskey": "Verify with passkey",
+      "codeLabel": "6-digit authenticator code",
+      "recoveryLabel": "Recovery code",
+      "verifyBtn": "Verify",
+      "useRecovery": "Use a recovery code",
+      "useTotp": "Use authenticator code",
+      "backToLogin": "Back to sign in",
+      "invalidCode": "The code is invalid or has already been used.",
+      "expired": "Two-factor session expired. Please sign in again."
+    }
   },
   "destinations": {
     "types": {
@@ -647,7 +667,8 @@
       "config": "Config Preview",
       "diagnostics": "Diagnostics",
       "backup": "Backup & Restore",
-      "password": "Password"
+      "password": "Password",
+      "security": "Security"
     },
     "network": {
       "externalIp": "External IP address",
@@ -712,7 +733,55 @@
       "confirm": "Confirm new password",
       "submit": "Update password",
       "success": "Password updated."
+    },
+    "security": {
+      "confirmPassword": "Confirm current password",
+      "totp": {
+        "title": "Authenticator App (TOTP)",
+        "subtitle": "Protect sign-in with 6-digit one-time codes from an authenticator app.",
+        "setupBtn": "Set up authenticator",
+        "qrAlt": "TOTP QR code for authenticator app",
+        "scanHint": "Scan this QR code with your authenticator app (e.g. Aegis, 1Password, Apple Passwords, or Google Authenticator) and enter the first 6-digit code.",
+        "manualKey": "Manual setup key",
+        "confirmLabel": "6-digit verification code",
+        "activateBtn": "Enable TOTP",
+        "disableBtn": "Disable TOTP",
+        "enableSuccess": "Authenticator app enabled.",
+        "disableSuccess": "Authenticator app disabled."
+      },
+      "recovery": {
+        "title": "Recovery codes",
+        "onceHint": "Save these codes somewhere safe now — they are only shown once. Each code can only be used once.",
+        "copyAll": "Copy all",
+        "remaining": "Remaining recovery codes: {count}",
+        "regenerateBtn": "Regenerate codes",
+        "regenerated": "New recovery codes generated."
+      },
+      "passkeys": {
+        "title": "Passkeys (WebAuthn / FIDO2)",
+        "subtitle": "Use Face ID, Touch ID, Windows Hello, or a hardware security key for 2FA or passwordless sign-in.",
+        "nameLabel": "Label",
+        "namePlaceholder": "e.g. MacBook Touch ID or YubiKey",
+        "addBtn": "Add passkey",
+        "empty": "No passkeys registered yet.",
+        "synced": "Synced",
+        "created": "Created",
+        "lastUsed": "Last used",
+        "neverUsed": "Never",
+        "registerSuccess": "Passkey registered successfully.",
+        "alreadyRegistered": "This passkey is already registered."
+      }
     }
+  },
+  "pwa": {
+    "install": "Install app",
+    "installed": "SimplePBX has been installed.",
+    "updateAvailable": "Update available",
+    "updateNow": "Reload",
+    "updating": "Updating…",
+    "updateActiveCallHint": "Active call — reload after hanging up.",
+    "offlineTitle": "Offline",
+    "offlineHint": "Unable to reach the SimplePBX server."
   },
   "softphone": {
     "title": "WebRTC Softphone",

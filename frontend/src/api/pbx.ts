@@ -25,11 +25,15 @@ import type {
   IvrMenuInput,
   LiveState,
   LoginPayload,
+  LoginResponse,
   MohClass,
   MohClassInput,
   OkResponse,
   OutboundRoute,
   OutboundRouteInput,
+  PasskeyAuthOptionsResponse,
+  PasskeyItem,
+  PasskeyRegisterOptionsResponse,
   PasswordChangePayload,
   PbxSettings,
   PbxSettingsInput,
@@ -43,10 +47,15 @@ import type {
   TimeGroup,
   TimeGroupInput,
   TimeOverrideMode,
+  TotpEnableResponse,
+  TotpSetupResponse,
   Trunk,
   TrunkInput,
   TrunkPreset,
+  TwoFactorStatus,
   VoicemailMessage,
+  WebAuthnAssertionCredential,
+  WebAuthnRegistrationCredential,
   WebRtcConfig,
 } from '@/types/pbx'
 
@@ -57,10 +66,48 @@ export const pbxApi = {
   setup: (payload: SetupPayload) =>
     apiClient.post<AuthUserResponse>('/api/auth/setup', payload, { skipUnauthorizedRedirect: true }),
   login: (payload: LoginPayload) =>
-    apiClient.post<AuthUserResponse>('/api/auth/login', payload, { skipUnauthorizedRedirect: true }),
+    apiClient.post<LoginResponse>('/api/auth/login', payload, { skipUnauthorizedRedirect: true }),
+  verifyTwoFactorTotp: (payload: { challengeToken: string; code?: string; recoveryCode?: string }) =>
+    apiClient.post<AuthUserResponse>('/api/auth/2fa/totp/verify', payload, { skipUnauthorizedRedirect: true }),
+  getTwoFactorPasskeyOptions: (challengeToken: string) =>
+    apiClient.post<PasskeyAuthOptionsResponse>(
+      '/api/auth/2fa/passkey/options',
+      { challengeToken },
+      { skipUnauthorizedRedirect: true },
+    ),
+  verifyTwoFactorPasskey: (payload: {
+    challengeToken: string
+    challengeId: string
+    credential: WebAuthnAssertionCredential
+  }) => apiClient.post<AuthUserResponse>('/api/auth/2fa/passkey/verify', payload, { skipUnauthorizedRedirect: true }),
+  getPasskeyLoginOptions: (username?: string) =>
+    apiClient.post<PasskeyAuthOptionsResponse>(
+      '/api/auth/passkey/login/options',
+      { username: username || undefined },
+      { skipUnauthorizedRedirect: true },
+    ),
+  verifyPasskeyLogin: (payload: { challengeId: string; credential: WebAuthnAssertionCredential }) =>
+    apiClient.post<AuthUserResponse>('/api/auth/passkey/login/verify', payload, { skipUnauthorizedRedirect: true }),
   logout: () => apiClient.post<OkResponse>('/api/auth/logout', undefined, { skipUnauthorizedRedirect: true }),
   changePassword: (payload: PasswordChangePayload) => apiClient.post<OkResponse>('/api/auth/password', payload),
   updateProfile: (payload: ProfileUpdatePayload) => apiClient.patch<AuthUserResponse>('/api/auth/profile', payload),
+  getTwoFactorStatus: () => apiClient.get<TwoFactorStatus>('/api/auth/2fa/status'),
+  setupTotp: () => apiClient.post<TotpSetupResponse>('/api/auth/2fa/totp/setup'),
+  enableTotp: (code: string) => apiClient.post<TotpEnableResponse>('/api/auth/2fa/totp/enable', { code }),
+  disableTotp: (currentPassword: string) =>
+    apiClient.post<OkResponse>('/api/auth/2fa/totp/disable', { currentPassword }),
+  regenerateRecoveryCodes: (currentPassword: string) =>
+    apiClient.post<TotpEnableResponse>('/api/auth/2fa/recovery-codes/regenerate', { currentPassword }),
+  getPasskeyRegisterOptions: (name?: string) =>
+    apiClient.post<PasskeyRegisterOptionsResponse>('/api/auth/2fa/passkeys/register/options', { name }),
+  verifyPasskeyRegister: (payload: {
+    challengeId: string
+    name: string
+    credential: WebAuthnRegistrationCredential
+  }) => apiClient.post<PasskeyItem>('/api/auth/2fa/passkeys/register/verify', payload),
+  renamePasskey: (id: number, name: string) => apiClient.patch<PasskeyItem>(`/api/auth/2fa/passkeys/${id}`, { name }),
+  deletePasskey: (id: number, currentPassword: string) =>
+    apiClient.post<OkResponse>(`/api/auth/2fa/passkeys/${id}/delete`, { currentPassword }),
 
   // Dashboard
   dashboard: () => apiClient.get<DashboardSummary>('/api/dashboard'),

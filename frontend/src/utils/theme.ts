@@ -1,6 +1,8 @@
 import type { ThemeMode } from '@/types/pbx'
 
 export const THEME_STORAGE_KEY = 'simplepbx-theme'
+export const THEME_COLOR_DARK = '#09090b'
+export const THEME_COLOR_LIGHT = '#fafafa'
 
 export function isThemeMode(value: unknown): value is ThemeMode {
   return value === 'light' || value === 'dark' || value === 'system'
@@ -27,4 +29,8 @@ export function applyThemeToDocument(resolved: 'light' | 'dark'): void {
   const root = document.documentElement
   root.classList.toggle('dark', resolved === 'dark')
   root.style.colorScheme = resolved
+  const themeMeta = document.querySelector('meta[name="theme-color"]')
+  if (themeMeta) {
+    themeMeta.setAttribute('content', resolved === 'dark' ? THEME_COLOR_DARK : THEME_COLOR_LIGHT)
+  }
 }

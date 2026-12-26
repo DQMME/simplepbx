@@ -2,12 +2,14 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { pbxApi } from '@/api/pbx'
 import { setAppLocale } from '@/i18n'
-import type { LocaleCode, LoginPayload, SetupPayload, UserProfile } from '@/types/pbx'
+import { getPasskeyAssertion } from '@/utils/webauthn'
+import type { LocaleCode, LoginPayload, LoginResponse, SetupPayload, UserProfile } from '@/types/pbx'
 
 export const useAuthStore = defineStore('auth', () => {
   const checked = ref(false)
   const setupRequired = ref(false)
   const authenticated = ref(false)
+  const passkeysAvailable = ref(false)
   const user = ref<UserProfile | null>(null)
   const loading = ref(false)
 
@@ -28,6 +30,7 @@ export const useAuthStore = defineStore('auth', () => {
     try {
       const status = await pbxApi.authStatus()
       setupRequired.value = status.setupRequired
+      passkeysAvailable.value = Boolean(status.passkeysAvailable)
       applyUser(status.authenticated ? (status.user ?? null) : null)
     } catch {
       checked.value = true
@@ -49,10 +52,61 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  async function login(payload: LoginPayload): Promise<void> {
+  async function login(payload: LoginPayload): Promise<LoginResponse> {
     loading.value = true
     try {
       const res = await pbxApi.login(payload)
+      if (!res.requiresTwoFactor && res.user) {
+        setupRequired.value = false
+        applyUser(res.user)
+      }
+      return res
+    } finally {
+      loading.value = false
+    }
+  }
+
+  async function verifyTwoFactorTotp(payload: {
+    challengeToken: string
+    code?: string
+    recoveryCode?: string
+  }): Promise<void> {
+    loading.value = true
+    try {
+      const res = await pbxApi.verifyTwoFactorTotp(payload)
+      setupRequired.value = false
+      applyUser(res.user)
+    } finally {
+      loading.value = false
+    }
+  }
+
+  async function verifyTwoFactorPasskey(challengeToken: string): Promise<void> {
+    loading.value = true
+    try {
+      const options = await pbxApi.getTwoFactorPasskeyOptions(challengeToken)
+      const credential = await getPasskeyAssertion(options.publicKey)
+      const res = await pbxApi.verifyTwoFactorPasskey({
+        challengeToken,
+        challengeId: options.challengeId,
+        credential,
+      })
+      setupRequired.value = false
+      applyUser(res.user)
+    } finally {
+      loading.value = false
+    }
+  }
+
+  async function loginWithPasskey(username?: string): Promise<void> {
+    loading.value = true
+    try {
+      const options = await pbxApi.getPasskeyLoginOptions(username?.trim() || undefined)
+      const credential = await getPasskeyAssertion(options.publicKey)
+      const res = await pbxApi.verifyPasskeyLogin({
+        challengeId: options.challengeId,
+        credential,
+      })
       setupRequired.value = false
       applyUser(res.user)
     } finally {
@@ -89,12 +143,16 @@ export const useAuthStore = defineStore('auth', () => {
     checked,
     setupRequired,
     authenticated,
+    passkeysAvailable,
     user,
     loading,
     displayName,
     fetchStatus,
     setup,
     login,
+    verifyTwoFactorTotp,
+    verifyTwoFactorPasskey,
+    loginWithPasskey,
     logout,
     updateLanguage,
     handleUnauthorized,

@@ -15,6 +15,7 @@ val hikariVersion = "6.2.1"
 val bcryptVersion = "0.10.2"
 val javaJwtVersion = "4.5.0"
 val commonsCompressVersion = "1.27.1"
+val zxingVersion = "3.5.3"
 val logbackVersion = "1.5.16"
 val junitVersion = "5.11.4"
 
@@ -58,6 +59,7 @@ dependencies {
     implementation("at.favre.lib:bcrypt:$bcryptVersion")
     implementation("com.auth0:java-jwt:$javaJwtVersion")
     implementation("org.apache.commons:commons-compress:$commonsCompressVersion")
+    implementation("com.google.zxing:core:$zxingVersion")
     implementation("ch.qos.logback:logback-classic:$logbackVersion")
 
     testImplementation("org.jetbrains.kotlin:kotlin-test-junit5:2.3.21")

@@ -237,7 +237,8 @@ class BackupService(
                         tables.add(rs.getString(1))
                     }
                 }
-                val required = AllTables.map { it.tableName }
+                val optionalNewTables = setOf("admin_passkeys", "admin_recovery_codes")
+                val required = AllTables.map { it.tableName }.filter { it !in optionalNewTables }
                 val missing = required.filter { it !in tables }
                 if (missing.isNotEmpty()) {
                     throw ApiException.BadRequest("Backup database is missing required tables: ${missing.joinToString(",")}")

@@ -59,10 +59,112 @@ export interface AuthStatus {
   setupRequired: boolean
   authenticated: boolean
   user?: UserProfile | null
+  passkeysAvailable?: boolean
 }
 
 export interface AuthUserResponse {
   user: UserProfile
+}
+
+export interface TwoFactorMethods {
+  totp: boolean
+  passkey: boolean
+  recoveryCode: boolean
+}
+
+export interface LoginResponse {
+  user?: UserProfile | null
+  requiresTwoFactor?: boolean
+  challengeToken?: string | null
+  methods?: TwoFactorMethods | null
+}
+
+export interface PasskeyItem {
+  id: number
+  name: string
+  algorithm: number
+  transports: string[]
+  backupEligible: boolean
+  backedUp: boolean
+  createdAt: string
+  lastUsedAt?: string | null
+}
+
+export interface TwoFactorStatus {
+  totpEnabled: boolean
+  recoveryCodesRemaining: number
+  passkeys: PasskeyItem[]
+}
+
+export interface TotpSetupResponse {
+  secret: string
+  otpauthUri: string
+  qrModules: string[]
+}
+
+export interface TotpEnableResponse {
+  recoveryCodes: string[]
+}
+
+export interface WebAuthnCredentialDescriptor {
+  type: 'public-key'
+  id: string
+  transports?: string[]
+}
+
+export interface WebAuthnCreationOptions {
+  challenge: string
+  rp: { id: string; name: string }
+  user: { id: string; name: string; displayName: string }
+  pubKeyCredParams: Array<{ type: 'public-key'; alg: number }>
+  timeout: number
+  attestation: string
+  excludeCredentials: WebAuthnCredentialDescriptor[]
+  authenticatorSelection: {
+    residentKey: string
+    userVerification: string
+  }
+}
+
+export interface PasskeyRegisterOptionsResponse {
+  challengeId: string
+  publicKey: WebAuthnCreationOptions
+}
+
+export interface WebAuthnRegistrationCredential {
+  id: string
+  rawId: string
+  type: 'public-key'
+  response: {
+    clientDataJSON: string
+    attestationObject: string
+    transports: string[]
+  }
+}
+
+export interface WebAuthnRequestOptions {
+  challenge: string
+  rpId: string
+  timeout: number
+  userVerification: string
+  allowCredentials: WebAuthnCredentialDescriptor[]
+}
+
+export interface PasskeyAuthOptionsResponse {
+  challengeId: string
+  publicKey: WebAuthnRequestOptions
+}
+
+export interface WebAuthnAssertionCredential {
+  id: string
+  rawId: string
+  type: 'public-key'
+  response: {
+    clientDataJSON: string
+    authenticatorData: string
+    signature: string
+    userHandle?: string | null
+  }
 }
 
 export interface SetupPayload {

@@ -18,6 +18,7 @@ import {
   Settings,
   X,
 } from 'lucide-vue-next'
+import BrandLogo from '@/components/common/BrandLogo.vue'
 import type { Component } from 'vue'
 
 const props = defineProps<{
@@ -106,9 +107,7 @@ onBeforeUnmount(() => {
   <!-- Desktop sidebar -->
   <aside class="hidden lg:flex lg:w-60 lg:shrink-0 lg:flex-col lg:border-r lg:border-line lg:bg-surface">
     <div class="flex h-14 items-center gap-2.5 border-b border-line px-4">
-      <div class="flex h-7 w-7 items-center justify-center rounded-md bg-zinc-900 dark:bg-zinc-800">
-        <span class="h-2 w-2 rounded-full bg-emerald-500" />
-      </div>
+      <BrandLogo :size="28" />
       <div class="min-w-0">
         <div class="truncate text-sm font-semibold tracking-tight text-ink">{{ t('app.name') }}</div>
         <div class="truncate text-[11px] leading-tight text-ink-subtle">{{ t('app.subtitle') }}</div>
@@ -162,9 +161,7 @@ onBeforeUnmount(() => {
       >
         <div class="flex h-14 items-center justify-between border-b border-line px-4">
           <div class="flex items-center gap-2.5">
-            <div class="flex h-7 w-7 items-center justify-center rounded-md bg-zinc-900 dark:bg-zinc-800">
-              <span class="h-2 w-2 rounded-full bg-emerald-500" />
-            </div>
+            <BrandLogo :size="28" />
             <span class="text-sm font-semibold tracking-tight text-ink">{{ t('app.name') }}</span>
           </div>
           <button

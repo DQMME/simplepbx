@@ -25,10 +25,210 @@ data class AuthStatusResponse(
     val setupRequired: Boolean,
     val authenticated: Boolean,
     val user: AdminUserDto? = null,
+    val passkeysAvailable: Boolean = false,
 )
 
 @Serializable
 data class AuthUserResponse(val user: AdminUserDto)
+
+@Serializable
+data class TwoFactorMethodsDto(
+    val totp: Boolean,
+    val passkey: Boolean,
+    val recoveryCode: Boolean,
+)
+
+@Serializable
+data class LoginResponse(
+    val user: AdminUserDto? = null,
+    val requiresTwoFactor: Boolean = false,
+    val challengeToken: String? = null,
+    val methods: TwoFactorMethodsDto? = null,
+)
+
+@Serializable
+data class PasskeyDto(
+    val id: Int,
+    val name: String,
+    val algorithm: Int,
+    val transports: List<String> = emptyList(),
+    val backupEligible: Boolean = false,
+    val backedUp: Boolean = false,
+    val createdAt: String,
+    val lastUsedAt: String? = null,
+)
+
+@Serializable
+data class TwoFactorStatusResponse(
+    val totpEnabled: Boolean,
+    val recoveryCodesRemaining: Int,
+    val passkeys: List<PasskeyDto>,
+)
+
+@Serializable
+data class TotpSetupResponse(
+    val secret: String,
+    val otpauthUri: String,
+    val qrModules: List<String>,
+)
+
+@Serializable
+data class TotpEnableRequest(
+    val code: String,
+)
+
+@Serializable
+data class TotpEnableResponse(
+    val recoveryCodes: List<String>,
+)
+
+@Serializable
+data class PasswordConfirmRequest(
+    val currentPassword: String,
+)
+
+@Serializable
+data class VerifyTwoFactorTotpRequest(
+    val challengeToken: String,
+    val code: String? = null,
+    val recoveryCode: String? = null,
+)
+
+@Serializable
+data class PasskeyRegisterOptionsRequest(
+    val name: String? = null,
+)
+
+@Serializable
+data class WebAuthnRpDto(
+    val id: String,
+    val name: String,
+)
+
+@Serializable
+data class WebAuthnUserDto(
+    val id: String,
+    val name: String,
+    val displayName: String,
+)
+
+@Serializable
+data class WebAuthnPubKeyCredParamDto(
+    val type: String = "public-key",
+    val alg: Int,
+)
+
+@Serializable
+data class WebAuthnCredentialDescriptorDto(
+    val type: String = "public-key",
+    val id: String,
+    val transports: List<String> = emptyList(),
+)
+
+@Serializable
+data class WebAuthnAuthenticatorSelectionDto(
+    val residentKey: String = "preferred",
+    val userVerification: String = "preferred",
+)
+
+@Serializable
+data class WebAuthnCreationOptionsDto(
+    val challenge: String,
+    val rp: WebAuthnRpDto,
+    val user: WebAuthnUserDto,
+    val pubKeyCredParams: List<WebAuthnPubKeyCredParamDto>,
+    val timeout: Long = 60_000,
+    val attestation: String = "none",
+    val excludeCredentials: List<WebAuthnCredentialDescriptorDto> = emptyList(),
+    val authenticatorSelection: WebAuthnAuthenticatorSelectionDto = WebAuthnAuthenticatorSelectionDto(),
+)
+
+@Serializable
+data class PasskeyRegisterOptionsResponse(
+    val challengeId: String,
+    val publicKey: WebAuthnCreationOptionsDto,
+)
+
+@Serializable
+data class WebAuthnRegistrationResponseDto(
+    val clientDataJSON: String,
+    val attestationObject: String,
+    val transports: List<String> = emptyList(),
+)
+
+@Serializable
+data class WebAuthnRegistrationCredential(
+    val id: String,
+    val rawId: String,
+    val type: String = "public-key",
+    val response: WebAuthnRegistrationResponseDto,
+)
+
+@Serializable
+data class PasskeyRegisterVerifyRequest(
+    val challengeId: String,
+    val name: String? = null,
+    val credential: WebAuthnRegistrationCredential,
+)
+
+@Serializable
+data class PasskeyRenameRequest(
+    val name: String,
+)
+
+@Serializable
+data class PasskeyLoginOptionsRequest(
+    val username: String? = null,
+)
+
+@Serializable
+data class TwoFactorPasskeyOptionsRequest(
+    val challengeToken: String,
+)
+
+@Serializable
+data class WebAuthnRequestOptionsDto(
+    val challenge: String,
+    val rpId: String,
+    val timeout: Long = 60_000,
+    val userVerification: String = "preferred",
+    val allowCredentials: List<WebAuthnCredentialDescriptorDto> = emptyList(),
+)
+
+@Serializable
+data class PasskeyAuthOptionsResponse(
+    val challengeId: String,
+    val publicKey: WebAuthnRequestOptionsDto,
+)
+
+@Serializable
+data class WebAuthnAssertionResponseDto(
+    val clientDataJSON: String,
+    val authenticatorData: String,
+    val signature: String,
+    val userHandle: String? = null,
+)
+
+@Serializable
+data class WebAuthnAssertionCredential(
+    val id: String,
+    val rawId: String,
+    val type: String = "public-key",
+    val response: WebAuthnAssertionResponseDto,
+)
+
+@Serializable
+data class PasskeyAssertionVerifyRequest(
+    val challengeId: String,
+    val credential: WebAuthnAssertionCredential,
+)
+
+@Serializable
+data class TwoFactorPasskeyVerifyRequest(
+    val challengeToken: String,
+    val challengeId: String,
+    val credential: WebAuthnAssertionCredential,
+)
 
 @Serializable
 data class SetupRequest(

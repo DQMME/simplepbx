@@ -2,9 +2,10 @@
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { Menu, Phone, Sun, Moon, Monitor, LogOut, RefreshCw } from 'lucide-vue-next'
+import { Menu, Phone, Sun, Moon, Monitor, LogOut, RefreshCw, Download } from 'lucide-vue-next'
 import { useAuthStore } from '@/stores/auth'
 import { useLiveStore } from '@/stores/live'
+import { usePwaStore } from '@/stores/pwa'
 import { useSoftphoneStore } from '@/stores/softphone'
 import { useThemeStore } from '@/stores/theme'
 import { useToastStore } from '@/stores/toast'
@@ -18,6 +19,7 @@ const { t, locale } = useI18n()
 const router = useRouter()
 const auth = useAuthStore()
 const live = useLiveStore()
+const pwa = usePwaStore()
 const softphone = useSoftphoneStore()
 const theme = useThemeStore()
 const toast = useToastStore()
@@ -53,6 +55,13 @@ async function handleApply(): Promise<void> {
 async function toggleLanguage(): Promise<void> {
   const next = locale.value === 'de' ? 'en' : 'de'
   await auth.updateLanguage(next)
+}
+
+async function handleInstall(): Promise<void> {
+  const outcome = await pwa.promptInstall()
+  if (outcome === 'accepted') {
+    toast.success(t('pwa.installed'))
+  }
 }
 
 async function handleLogout(): Promise<void> {
@@ -140,6 +149,20 @@ async function handleLogout(): Promise<void> {
         </span>
       </button>
 
+      <!-- Install PWA button -->
+      <button
+        v-if="pwa.canInstall && !pwa.isStandalone"
+        type="button"
+        class="pbx-btn pbx-btn-ghost h-8 px-2.5 text-xs"
+        :title="t('pwa.install')"
+        :aria-label="t('pwa.install')"
+        :disabled="pwa.installing"
+        @click="handleInstall"
+      >
+        <Download class="h-4 w-4 shrink-0" />
+        <span class="hidden sm:inline">{{ t('pwa.install') }}</span>
+      </button>
+
       <!-- Language switch -->
       <button
         type="button"
@@ -159,7 +182,7 @@ async function handleLogout(): Promise<void> {
         :aria-label="themeTooltip"
         @click="theme.cycle()"
       >
-        <component :is="themeIcon" class="h-4 w-4" />
+        <component :is="themeIcon" class="h-4 w-4 shrink-0" />
       </button>
 
       <!-- Sign out -->
@@ -170,7 +193,7 @@ async function handleLogout(): Promise<void> {
         :aria-label="t('topbar.logout')"
         @click="handleLogout"
       >
-        <LogOut class="h-4 w-4" />
+        <LogOut class="h-4 w-4 shrink-0" />
       </button>
     </div>
   </header>

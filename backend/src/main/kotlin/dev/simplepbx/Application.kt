@@ -14,6 +14,8 @@ import dev.simplepbx.domain.ApiErrorBody
 import dev.simplepbx.domain.ApiErrorResponse
 import dev.simplepbx.domain.ApiException
 import dev.simplepbx.security.AuthService
+import dev.simplepbx.security.TotpService
+import dev.simplepbx.security.WebAuthnService
 import dev.simplepbx.security.installCsrfProtection
 import dev.simplepbx.services.AudioService
 import dev.simplepbx.services.BackupService
@@ -35,7 +37,11 @@ import dev.simplepbx.services.TimeConditionService
 import dev.simplepbx.services.TimeGroupService
 import dev.simplepbx.services.TrunkService
 import dev.simplepbx.services.VoicemailService
+import io.ktor.http.CacheControl
+import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.defaultForFilePath
+import io.ktor.http.withCharset
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationStopped
@@ -87,6 +93,8 @@ fun Application.configureSimplePbx(
 
     val db = DatabaseFactory(config.dbFile).also { it.init() }
     val authService = AuthService(config.jwtSecret)
+    val totpService = TotpService(config.jwtSecret)
+    val webAuthnService = WebAuthnService()
     val ownedAmi = if (amiOverride == null) {
         AmiClient(
             host = config.asteriskAmiHost,
@@ -142,7 +150,7 @@ fun Application.configureSimplePbx(
         header("Permissions-Policy", "camera=(), geolocation=(), microphone=(self)")
         header(
             "Content-Security-Policy",
-            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+            "default-src 'self'; script-src 'self'; worker-src 'self'; manifest-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
         )
         if (config.cookieSecure) {
             header("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
@@ -225,7 +233,7 @@ fun Application.configureSimplePbx(
     installCsrfProtection(config)
 
     routing {
-        registerAuthRoutes(config, db, authService, ami)
+        registerAuthRoutes(config, db, authService, totpService, webAuthnService, ami)
         registerTelephonyRoutes(
             authService = authService,
             db = db,
@@ -289,6 +297,30 @@ fun Application.configureSimplePbx(
         // Serve built SPA static assets from classpath `static/` with SPA fallback ONLY when no resource matches
         staticResources("/", "static", index = "index.html") {
             default("index.html")
+            enableAutoHeadResponse()
+            contentType { url ->
+                when {
+                    url.path.endsWith(".webmanifest", ignoreCase = true) ->
+                        ContentType("application", "manifest+json").withCharset(Charsets.UTF_8)
+                    url.path.endsWith(".ico", ignoreCase = true) ->
+                        ContentType("image", "x-icon")
+                    else -> ContentType.defaultForFilePath(url.path)
+                }
+            }
+            cacheControl { url ->
+                val path = url.path
+                when {
+                    path.endsWith("/sw.js") ||
+                        path.endsWith("/manifest.webmanifest") ||
+                        path.endsWith("/index.html") ||
+                        path.endsWith("/offline.html") ->
+                        listOf(CacheControl.NoCache(null))
+                    path.contains("/assets/") ->
+                        listOf(CacheControl.MaxAge(maxAgeSeconds = 31536000, visibility = CacheControl.Visibility.Public))
+                    else ->
+                        listOf(CacheControl.MaxAge(maxAgeSeconds = 86400, visibility = CacheControl.Visibility.Public))
+                }
+            }
         }
     }
 }

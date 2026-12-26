@@ -64,27 +64,32 @@ class DatabaseFactory(val dbFile: Path) : Closeable {
     }
 
     private fun ensureMigrations(ds: HikariDataSource) {
-        // Safely add token_version column for existing databases created before SEC-03
-        val hasTokenVersion = ds.connection.use { conn ->
+        val existingColumns = ds.connection.use { conn ->
             conn.createStatement().use { stmt ->
                 stmt.executeQuery("PRAGMA table_info(admin_users);").use { rs ->
-                    var found = false
+                    val cols = mutableSetOf<String>()
                     while (rs.next()) {
-                        if (rs.getString("name").equals("token_version", ignoreCase = true)) {
-                            found = true
-                        }
+                        cols.add(rs.getString("name").lowercase())
                     }
-                    found
+                    cols
                 }
             }
         }
-        if (!hasTokenVersion) {
-            ds.connection.use { conn ->
-                conn.createStatement().use { stmt ->
-                    stmt.execute("ALTER TABLE admin_users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 1;")
+        val migrations = listOf(
+            "token_version" to "ALTER TABLE admin_users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 1;",
+            "totp_secret" to "ALTER TABLE admin_users ADD COLUMN totp_secret TEXT;",
+            "totp_enabled" to "ALTER TABLE admin_users ADD COLUMN totp_enabled INTEGER NOT NULL DEFAULT 0;",
+            "totp_last_used_step" to "ALTER TABLE admin_users ADD COLUMN totp_last_used_step INTEGER;",
+        )
+        for ((column, sql) in migrations) {
+            if (column !in existingColumns) {
+                ds.connection.use { conn ->
+                    conn.createStatement().use { stmt ->
+                        stmt.execute(sql)
+                    }
                 }
+                logger.info("Migrated admin_users: added {} column", column)
             }
-            logger.info("Migrated admin_users: added token_version column")
         }
     }
 

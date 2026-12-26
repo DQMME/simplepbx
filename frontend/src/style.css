@@ -56,6 +56,7 @@
     background-color: var(--pbx-canvas);
     color: var(--pbx-ink);
     caret-color: #10b981;
+    padding-bottom: env(safe-area-inset-bottom);
   }
 
   ::selection {
@@ -106,168 +107,177 @@
   }
 }
 
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
+@layer components {
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Reusable precision console primitives */
+  .pbx-card {
+    background-color: var(--pbx-surface);
+    border: 1px solid var(--pbx-line);
+    border-radius: 0.625rem;
+  }
+
+  .pbx-input {
+    width: 100%;
+    border-radius: 0.5rem;
+    border: 1px solid var(--pbx-line);
+    background-color: var(--pbx-surface);
+    padding: 0.5rem 0.75rem;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    color: var(--pbx-ink);
+    transition: border-color 140ms ease, background-color 140ms ease;
+  }
+
+  .pbx-input::placeholder {
+    color: var(--pbx-ink-subtle);
+  }
+
+  .pbx-input:hover:not(:disabled) {
+    border-color: var(--pbx-line-strong);
+  }
+
+  .pbx-input:focus {
+    outline: none;
+    border-color: #10b981;
+    box-shadow: 0 0 0 2px rgb(16 185 129 / 0.16);
+  }
+
+  .pbx-input:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+    background-color: var(--pbx-subtle);
+  }
+
+  .pbx-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    border-radius: 0.5rem;
+    font-size: 0.875rem;
+    font-weight: 500;
+    line-height: 1.25rem;
+    padding: 0.5rem 0.875rem;
+    transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 100ms ease;
+    white-space: nowrap;
+  }
+
+  .pbx-btn:active:not(:disabled) {
+    transform: scale(0.985);
+  }
+
+  .pbx-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .pbx-btn-primary {
+    background-color: #059669;
+    color: #ffffff;
+    border: 1px solid #047857;
+  }
+
+  .pbx-btn-primary:hover:not(:disabled) {
+    background-color: #047857;
+  }
+
+  .dark .pbx-btn-primary {
+    background-color: #10b981;
+    border-color: #059669;
+    color: #09090b;
+  }
+
+  .dark .pbx-btn-primary:hover:not(:disabled) {
+    background-color: #34d399;
+  }
+
+  .pbx-btn-secondary {
+    background-color: var(--pbx-surface);
+    color: var(--pbx-ink);
+    border: 1px solid var(--pbx-line);
+  }
+
+  .pbx-btn-secondary:hover:not(:disabled) {
+    background-color: var(--pbx-subtle);
+    border-color: var(--pbx-line-strong);
+  }
+
+  .pbx-btn-danger {
+    background-color: #e11d48;
+    color: #ffffff;
+    border: 1px solid #be123c;
+  }
+
+  .pbx-btn-danger:hover:not(:disabled) {
+    background-color: #be123c;
+  }
+
+  .pbx-btn-ghost {
+    background-color: transparent;
+    color: var(--pbx-ink-muted);
+    border: 1px solid transparent;
+  }
+
+  .pbx-btn-ghost:hover:not(:disabled) {
+    background-color: var(--pbx-subtle);
+    color: var(--pbx-ink);
+  }
+
+  .pbx-label {
+    display: block;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    color: var(--pbx-ink);
+    margin-bottom: 0.375rem;
+  }
+
+  .pbx-hint {
+    margin-top: 0.25rem;
+    font-size: 0.75rem;
+    color: var(--pbx-ink-subtle);
+  }
+
+  .pbx-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.875rem;
+  }
+
+  .pbx-table thead th {
+    text-align: left;
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: var(--pbx-ink-muted);
+    padding: 0.625rem 1rem;
+    border-bottom: 1px solid var(--pbx-line);
+    background-color: var(--pbx-subtle);
+    white-space: nowrap;
+  }
+
+  .pbx-table tbody td {
+    padding: 0.75rem 1rem;
+    border-bottom: 1px solid var(--pbx-line);
+    color: var(--pbx-ink);
+    vertical-align: middle;
+  }
+
+  .pbx-table tbody tr:last-child td {
+    border-bottom: 0;
+  }
+
+  .pbx-table tbody tr:hover {
+    background-color: var(--pbx-subtle);
+  }
 }
 
-/* Reusable precision console primitives */
-.pbx-card {
-  background-color: var(--pbx-surface);
-  border: 1px solid var(--pbx-line);
-  border-radius: 0.625rem;
-}
-
-.pbx-input {
-  width: 100%;
-  border-radius: 0.5rem;
-  border: 1px solid var(--pbx-line);
-  background-color: var(--pbx-surface);
-  padding: 0.5rem 0.75rem;
-  font-size: 0.875rem;
-  line-height: 1.25rem;
-  color: var(--pbx-ink);
-  transition: border-color 140ms ease, background-color 140ms ease;
-}
-
-.pbx-input::placeholder {
-  color: var(--pbx-ink-subtle);
-}
-
-.pbx-input:hover:not(:disabled) {
-  border-color: var(--pbx-line-strong);
-}
-
-.pbx-input:focus {
-  outline: none;
-  border-color: #10b981;
-  box-shadow: 0 0 0 2px rgb(16 185 129 / 0.16);
-}
-
-.pbx-input:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-  background-color: var(--pbx-subtle);
-}
-
-.pbx-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  border-radius: 0.5rem;
-  font-size: 0.875rem;
-  font-weight: 500;
-  line-height: 1.25rem;
-  padding: 0.5rem 0.875rem;
-  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 100ms ease;
-  white-space: nowrap;
-}
-
-.pbx-btn:active:not(:disabled) {
-  transform: scale(0.985);
-}
-
-.pbx-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.pbx-btn-primary {
-  background-color: #059669;
-  color: #ffffff;
-  border: 1px solid #047857;
-}
-
-.pbx-btn-primary:hover:not(:disabled) {
-  background-color: #047857;
-}
-
-.dark .pbx-btn-primary {
-  background-color: #10b981;
-  border-color: #059669;
-  color: #09090b;
-}
-
-.dark .pbx-btn-primary:hover:not(:disabled) {
-  background-color: #34d399;
-}
-
-.pbx-btn-secondary {
-  background-color: var(--pbx-surface);
-  color: var(--pbx-ink);
-  border: 1px solid var(--pbx-line);
-}
-
-.pbx-btn-secondary:hover:not(:disabled) {
-  background-color: var(--pbx-subtle);
-  border-color: var(--pbx-line-strong);
-}
-
-.pbx-btn-danger {
-  background-color: #e11d48;
-  color: #ffffff;
-  border: 1px solid #be123c;
-}
-
-.pbx-btn-danger:hover:not(:disabled) {
-  background-color: #be123c;
-}
-
-.pbx-btn-ghost {
-  background-color: transparent;
-  color: var(--pbx-ink-muted);
-  border: 1px solid transparent;
-}
-
-.pbx-btn-ghost:hover:not(:disabled) {
-  background-color: var(--pbx-subtle);
-  color: var(--pbx-ink);
-}
-
-.pbx-label {
-  display: block;
-  font-size: 0.8125rem;
-  font-weight: 500;
-  color: var(--pbx-ink);
-  margin-bottom: 0.375rem;
-}
-
-.pbx-hint {
-  margin-top: 0.25rem;
-  font-size: 0.75rem;
-  color: var(--pbx-ink-subtle);
-}
-
-.pbx-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 0.875rem;
-}
-
-.pbx-table thead th {
-  text-align: left;
-  font-size: 0.75rem;
-  font-weight: 500;
-  color: var(--pbx-ink-muted);
-  padding: 0.625rem 1rem;
-  border-bottom: 1px solid var(--pbx-line);
-  background-color: var(--pbx-subtle);
-  white-space: nowrap;
-}
-
-.pbx-table tbody td {
-  padding: 0.75rem 1rem;
-  border-bottom: 1px solid var(--pbx-line);
-  color: var(--pbx-ink);
-  vertical-align: middle;
-}
-
-.pbx-table tbody tr:last-child td {
-  border-bottom: 0;
-}
-
-.pbx-table tbody tr:hover {
-  background-color: var(--pbx-subtle);
+@media (display-mode: standalone) {
+  html,
+  body {
+    overscroll-behavior-y: none;
+  }
 }
 
 /* Smooth slide-over & modal transitions */

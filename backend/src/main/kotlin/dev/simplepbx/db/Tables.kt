@@ -10,8 +10,36 @@ object AdminUsersTable : Table("admin_users") {
     val displayName = varchar("display_name", 120)
     val language = varchar("language", 16).default("de")
     val tokenVersion = integer("token_version").default(1)
+    val totpSecret = text("totp_secret").nullable()
+    val totpEnabled = bool("totp_enabled").default(false)
+    val totpLastUsedStep = long("totp_last_used_step").nullable()
     val createdAt = text("created_at")
     val updatedAt = text("updated_at")
+    override val primaryKey = PrimaryKey(id)
+}
+
+object AdminPasskeysTable : Table("admin_passkeys") {
+    val id = integer("id").autoIncrement()
+    val userId = integer("user_id").references(AdminUsersTable.id, onDelete = ReferenceOption.CASCADE)
+    val credentialId = varchar("credential_id", 512).uniqueIndex()
+    val name = varchar("name", 120)
+    val publicKeyCbor = text("public_key_cbor")
+    val algorithm = integer("algorithm")
+    val signCount = long("sign_count").default(0)
+    val transports = varchar("transports", 255).default("")
+    val aaguid = varchar("aaguid", 64).default("")
+    val backupEligible = bool("backup_eligible").default(false)
+    val backedUp = bool("backed_up").default(false)
+    val createdAt = text("created_at")
+    val lastUsedAt = text("last_used_at").nullable()
+    override val primaryKey = PrimaryKey(id)
+}
+
+object AdminRecoveryCodesTable : Table("admin_recovery_codes") {
+    val id = integer("id").autoIncrement()
+    val userId = integer("user_id").references(AdminUsersTable.id, onDelete = ReferenceOption.CASCADE)
+    val codeHash = text("code_hash")
+    val createdAt = text("created_at")
     override val primaryKey = PrimaryKey(id)
 }
 
@@ -255,6 +283,8 @@ object CdrRecordsTable : Table("cdr_records") {
 
 val AllTables = arrayOf(
     AdminUsersTable,
+    AdminPasskeysTable,
+    AdminRecoveryCodesTable,
     SystemSettingsTable,
     SipTrunksTable,
     ExtensionsTable,

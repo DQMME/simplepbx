@@ -23,11 +23,19 @@ import dev.simplepbx.domain.IvrMenuDto
 import dev.simplepbx.domain.IvrMenuRequest
 import dev.simplepbx.domain.IvrOptionDto
 import dev.simplepbx.domain.LoginRequest
+import dev.simplepbx.domain.LoginResponse
 import dev.simplepbx.domain.MohClassDto
 import dev.simplepbx.domain.MohClassRequest
 import dev.simplepbx.domain.OutboundRouteDto
 import dev.simplepbx.domain.OutboundRouteRequest
 import dev.simplepbx.domain.PagedCdrResponse
+import dev.simplepbx.domain.PasskeyAssertionVerifyRequest
+import dev.simplepbx.domain.PasskeyAuthOptionsResponse
+import dev.simplepbx.domain.PasskeyDto
+import dev.simplepbx.domain.PasskeyRegisterOptionsResponse
+import dev.simplepbx.domain.PasskeyRegisterVerifyRequest
+import dev.simplepbx.domain.PasskeyRenameRequest
+import dev.simplepbx.domain.PasswordConfirmRequest
 import dev.simplepbx.domain.QueueDto
 import dev.simplepbx.domain.QueueMemberDto
 import dev.simplepbx.domain.QueueRequest
@@ -42,13 +50,22 @@ import dev.simplepbx.domain.TimeConditionRequest
 import dev.simplepbx.domain.TimeGroupDto
 import dev.simplepbx.domain.TimeGroupRequest
 import dev.simplepbx.domain.TimeRuleDto
+import dev.simplepbx.domain.TotpEnableRequest
+import dev.simplepbx.domain.TotpEnableResponse
+import dev.simplepbx.domain.TotpSetupResponse
+import dev.simplepbx.domain.TwoFactorPasskeyOptionsRequest
+import dev.simplepbx.domain.TwoFactorPasskeyVerifyRequest
+import dev.simplepbx.domain.TwoFactorStatusResponse
+import dev.simplepbx.domain.VerifyTwoFactorTotpRequest
 import dev.simplepbx.domain.WebRtcConfigDto
+import dev.simplepbx.security.TotpService
 import dev.simplepbx.services.BackupService
 import io.ktor.client.call.body
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.cookies.HttpCookies
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
+import io.ktor.client.request.head
 import io.ktor.client.request.header
 import io.ktor.client.request.patch
 import io.ktor.client.request.post
@@ -78,6 +95,11 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.nio.file.Files
 import java.nio.file.Path
+import java.security.KeyPairGenerator
+import java.security.interfaces.ECPublicKey
+import java.security.spec.ECGenParameterSpec
+import java.sql.DriverManager
+import java.time.Instant
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
@@ -555,6 +577,257 @@ class ApiIntegrationTest {
             "Expected application/json content-type for /api/does-not-exist, got ${missingApi.headers["Content-Type"]}",
         )
         assertTrue(missingApi.bodyAsText().contains("NOT_FOUND"))
+
+        // PWA static headers, MIME types, HEAD support, and CSP directives
+        val csp = indexRes.headers["Content-Security-Policy"].orEmpty()
+        assertTrue(csp.contains("worker-src 'self'"), "Expected worker-src 'self' in CSP: $csp")
+        assertTrue(csp.contains("manifest-src 'self'"), "Expected manifest-src 'self' in CSP: $csp")
+
+        val manifestRes = client.get("/manifest.webmanifest")
+        assertEquals(HttpStatusCode.OK, manifestRes.status)
+        assertTrue(
+            manifestRes.headers["Content-Type"]?.contains("application/manifest+json", ignoreCase = true) == true,
+            "Expected application/manifest+json for /manifest.webmanifest, got ${manifestRes.headers["Content-Type"]}",
+        )
+        assertTrue(manifestRes.headers["Cache-Control"]?.contains("no-cache", ignoreCase = true) == true)
+        assertEquals(HttpStatusCode.OK, client.head("/manifest.webmanifest").status)
+
+        val swRes = client.get("/sw.js")
+        assertEquals(HttpStatusCode.OK, swRes.status)
+        assertTrue(swRes.headers["Content-Type"]?.contains("javascript", ignoreCase = true) == true)
+        assertTrue(swRes.headers["Cache-Control"]?.contains("no-cache", ignoreCase = true) == true)
+        assertEquals(HttpStatusCode.OK, client.head("/sw.js").status)
+
+        val offlineRes = client.get("/offline.html")
+        assertEquals(HttpStatusCode.OK, offlineRes.status)
+        assertTrue(offlineRes.headers["Content-Type"]?.contains("text/html", ignoreCase = true) == true)
+        assertTrue(offlineRes.headers["Cache-Control"]?.contains("no-cache", ignoreCase = true) == true)
+
+        val icoRes = client.get("/favicon.ico")
+        assertEquals(HttpStatusCode.OK, icoRes.status)
+        assertTrue(
+            icoRes.headers["Content-Type"]?.contains("image/x-icon", ignoreCase = true) == true,
+            "Expected image/x-icon for /favicon.ico, got ${icoRes.headers["Content-Type"]}",
+        )
+
+        val pngRes = client.get("/icons/icon-192.png")
+        assertEquals(HttpStatusCode.OK, pngRes.status)
+        assertTrue(pngRes.headers["Content-Type"]?.contains("image/png", ignoreCase = true) == true)
+
+        assertTrue(jsRes.headers["Cache-Control"]?.contains("max-age=31536000", ignoreCase = true) == true)
+    }
+
+    @Test
+    fun `end-to-end 2FA flows with TOTP, recovery codes, passkeys, and legacy DB migration`() = testApplication {
+        // Verify legacy DB migration adds 2FA columns cleanly
+        val legacyDbPath = tempDir.resolve("legacy.db")
+        DriverManager.getConnection("jdbc:sqlite:${legacyDbPath.toAbsolutePath()}").use { conn ->
+            conn.createStatement().use { stmt ->
+                stmt.execute(
+                    """
+                    CREATE TABLE admin_users (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        username VARCHAR(64) NOT NULL UNIQUE,
+                        password_hash TEXT NOT NULL,
+                        display_name VARCHAR(120) NOT NULL,
+                        language VARCHAR(16) NOT NULL DEFAULT 'de',
+                        created_at TEXT NOT NULL,
+                        updated_at TEXT NOT NULL
+                    );
+                    """.trimIndent(),
+                )
+            }
+        }
+        val legacyFactory = DatabaseFactory(legacyDbPath)
+        legacyFactory.init()
+        legacyFactory.close()
+        DriverManager.getConnection("jdbc:sqlite:${legacyDbPath.toAbsolutePath()}").use { conn ->
+            conn.createStatement().use { stmt ->
+                val cols = mutableSetOf<String>()
+                stmt.executeQuery("PRAGMA table_info(admin_users);").use { rs ->
+                    while (rs.next()) cols.add(rs.getString("name").lowercase())
+                }
+                assertTrue(cols.containsAll(setOf("token_version", "totp_secret", "totp_enabled", "totp_last_used_step")))
+            }
+        }
+
+        val cfg = testConfig(rateLimitMax = 100)
+        application {
+            configureSimplePbx(cfg, NoopAmiGateway())
+        }
+        val client = createClient {
+            install(ContentNegotiation) { json(testJson) }
+            install(HttpCookies)
+        }
+        val totpHelper = TotpService(cfg.jwtSecret)
+
+        assertEquals(
+            HttpStatusCode.Created,
+            client.post("/api/auth/setup") {
+                header("X-SimplePBX-CSRF", "1")
+                contentType(ContentType.Application.Json)
+                setBody(SetupRequest("admin", "StrongPass1!", "Admin", "en"))
+            }.status,
+        )
+
+        // Setup & enable TOTP
+        val setup = client.post("/api/auth/2fa/totp/setup") {
+            header("X-SimplePBX-CSRF", "1")
+        }.body<TotpSetupResponse>()
+        assertTrue(setup.qrModules.size >= 21)
+
+        val enableCode = totpHelper.computeCode(setup.secret, Instant.now().epochSecond / 30L)
+        val enabled = client.post("/api/auth/2fa/totp/enable") {
+            header("X-SimplePBX-CSRF", "1")
+            contentType(ContentType.Application.Json)
+            setBody(TotpEnableRequest(enableCode))
+        }.body<TotpEnableResponse>()
+        assertEquals(8, enabled.recoveryCodes.size)
+
+        // Logout & login -> requiresTwoFactor
+        assertEquals(HttpStatusCode.OK, client.post("/api/auth/logout") { header("X-SimplePBX-CSRF", "1") }.status)
+        val loginCh = client.post("/api/auth/login") {
+            header("X-SimplePBX-CSRF", "1")
+            contentType(ContentType.Application.Json)
+            setBody(LoginRequest("admin", "StrongPass1!"))
+        }.body<LoginResponse>()
+        assertTrue(loginCh.requiresTwoFactor)
+        assertTrue(loginCh.methods?.totp == true)
+        assertTrue(loginCh.methods?.recoveryCode == true)
+
+        // Same TOTP step used during enable must be rejected as replay
+        val replayRes = client.post("/api/auth/2fa/totp/verify") {
+            header("X-SimplePBX-CSRF", "1")
+            contentType(ContentType.Application.Json)
+            setBody(VerifyTwoFactorTotpRequest(loginCh.challengeToken!!, code = enableCode))
+        }
+        assertEquals(HttpStatusCode.Unauthorized, replayRes.status)
+
+        // Sign in using a single-use recovery code
+        val firstRecovery = enabled.recoveryCodes.first()
+        val recLogin = client.post("/api/auth/2fa/totp/verify") {
+            header("X-SimplePBX-CSRF", "1")
+            contentType(ContentType.Application.Json)
+            setBody(VerifyTwoFactorTotpRequest(loginCh.challengeToken!!, recoveryCode = firstRecovery))
+        }
+        assertEquals(HttpStatusCode.OK, recLogin.status)
+
+        // Register a Passkey (ES256)
+        val origin = "https://pbx.example.com"
+        val rpId = "pbx.example.com"
+        val kp = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
+        val credId = byteArrayOf(11, 12, 13, 14, 15, 16, 17, 18, 19, 20)
+        val cose = WebAuthnServiceTest.encodeEs256Cose(kp.public as ECPublicKey)
+
+        val regOpts = client.post("/api/auth/2fa/passkeys/register/options") {
+            header("X-SimplePBX-CSRF", "1")
+            header("Origin", origin)
+            header("Host", rpId)
+            contentType(ContentType.Application.Json)
+            setBody("""{"name":"Test Key"}""")
+        }.body<PasskeyRegisterOptionsResponse>()
+        val regCred = WebAuthnServiceTest.buildRegistrationCredential(
+            credId = credId,
+            coseKey = cose,
+            challenge = regOpts.publicKey.challenge,
+            rpId = rpId,
+            origin = origin,
+            flags = 0x45,
+            signCount = 1L,
+        )
+        val createdPk = client.post("/api/auth/2fa/passkeys/register/verify") {
+            header("X-SimplePBX-CSRF", "1")
+            contentType(ContentType.Application.Json)
+            setBody(PasskeyRegisterVerifyRequest(regOpts.challengeId, "Laptop Key", regCred))
+        }.body<PasskeyDto>()
+        assertEquals("Laptop Key", createdPk.name)
+
+        // Rename passkey
+        val renamed = client.patch("/api/auth/2fa/passkeys/${createdPk.id}") {
+            header("X-SimplePBX-CSRF", "1")
+            contentType(ContentType.Application.Json)
+            setBody(PasskeyRenameRequest("Work Key"))
+        }.body<PasskeyDto>()
+        assertEquals("Work Key", renamed.name)
+
+        val statusAfter = client.get("/api/auth/status").body<AuthStatusResponse>()
+        assertTrue(statusAfter.passkeysAvailable)
+        val twoFactorStatus = client.get("/api/auth/2fa/status").body<TwoFactorStatusResponse>()
+        assertTrue(twoFactorStatus.totpEnabled)
+        assertEquals(7, twoFactorStatus.recoveryCodesRemaining)
+        assertEquals(1, twoFactorStatus.passkeys.size)
+
+        // Logout -> password + passkey 2FA login
+        assertEquals(HttpStatusCode.OK, client.post("/api/auth/logout") { header("X-SimplePBX-CSRF", "1") }.status)
+        val pkLoginCh = client.post("/api/auth/login") {
+            header("X-SimplePBX-CSRF", "1")
+            contentType(ContentType.Application.Json)
+            setBody(LoginRequest("admin", "StrongPass1!"))
+        }.body<LoginResponse>()
+        assertTrue(pkLoginCh.requiresTwoFactor && pkLoginCh.methods?.passkey == true)
+
+        val pk2faOpts = client.post("/api/auth/2fa/passkey/options") {
+            header("X-SimplePBX-CSRF", "1")
+            header("Origin", origin)
+            header("Host", rpId)
+            contentType(ContentType.Application.Json)
+            setBody(TwoFactorPasskeyOptionsRequest(pkLoginCh.challengeToken!!))
+        }.body<PasskeyAuthOptionsResponse>()
+        val assertion1 = WebAuthnServiceTest.buildAssertion(
+            credId, kp, "SHA256withECDSA", pk2faOpts.publicKey.challenge, rpId, origin, flags = 0x05, signCount = 2L,
+        )
+        assertEquals(
+            HttpStatusCode.OK,
+            client.post("/api/auth/2fa/passkey/verify") {
+                header("X-SimplePBX-CSRF", "1")
+                contentType(ContentType.Application.Json)
+                setBody(TwoFactorPasskeyVerifyRequest(pkLoginCh.challengeToken!!, pk2faOpts.challengeId, assertion1))
+            }.status,
+        )
+
+        // Logout -> passwordless passkey login
+        assertEquals(HttpStatusCode.OK, client.post("/api/auth/logout") { header("X-SimplePBX-CSRF", "1") }.status)
+        val pwlessOpts = client.post("/api/auth/passkey/login/options") {
+            header("X-SimplePBX-CSRF", "1")
+            header("Origin", origin)
+            header("Host", rpId)
+            contentType(ContentType.Application.Json)
+            setBody("{}")
+        }.body<PasskeyAuthOptionsResponse>()
+        val assertion2 = WebAuthnServiceTest.buildAssertion(
+            credId, kp, "SHA256withECDSA", pwlessOpts.publicKey.challenge, rpId, origin, flags = 0x05, signCount = 3L,
+        )
+        assertEquals(
+            HttpStatusCode.OK,
+            client.post("/api/auth/passkey/login/verify") {
+                header("X-SimplePBX-CSRF", "1")
+                contentType(ContentType.Application.Json)
+                setBody(PasskeyAssertionVerifyRequest(pwlessOpts.challengeId, assertion2))
+            }.status,
+        )
+
+        // Disable TOTP and delete passkey (requires password)
+        assertEquals(
+            HttpStatusCode.OK,
+            client.post("/api/auth/2fa/totp/disable") {
+                header("X-SimplePBX-CSRF", "1")
+                contentType(ContentType.Application.Json)
+                setBody(PasswordConfirmRequest("StrongPass1!"))
+            }.status,
+        )
+        assertEquals(
+            HttpStatusCode.OK,
+            client.post("/api/auth/2fa/passkeys/${createdPk.id}/delete") {
+                header("X-SimplePBX-CSRF", "1")
+                contentType(ContentType.Application.Json)
+                setBody(PasswordConfirmRequest("StrongPass1!"))
+            }.status,
+        )
+
+        val final2fa = client.get("/api/auth/2fa/status").body<TwoFactorStatusResponse>()
+        assertFalse(final2fa.totpEnabled)
+        assertEquals(0, final2fa.recoveryCodesRemaining)
+        assertTrue(final2fa.passkeys.isEmpty())
     }
 
     private fun listTarEntries(gzipTarBytes: ByteArray): Set<String> {

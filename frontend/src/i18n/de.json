@@ -155,7 +155,27 @@
     "setupSummaryBody": "SimplePBX erstellt das Admin-Konto, speichert die Netzwerkeinstellungen und bereitet den Asterisk-Dialplan vor.",
     "setupSuccess": "Einrichtung abgeschlossen. Willkommen bei SimplePBX.",
     "setupNetworkWarning": "Konto erstellt, aber Netzwerk-Standardwerte konnten nicht gespeichert werden. Bitte Einstellungen prüfen.",
-    "setupDemoWarning": "Nicht alle Demo-Nebenstellen konnten angelegt werden. Bitte Nebenstellen prüfen."
+    "setupDemoWarning": "Nicht alle Demo-Nebenstellen konnten angelegt werden. Bitte Nebenstellen prüfen.",
+    "passkey": {
+      "or": "oder",
+      "signInWithPasskey": "Mit Passkey anmelden",
+      "cancelled": "Passkey-Abfrage abgebrochen.",
+      "unsupported": "Passkeys werden in diesem Browser oder unter dieser Adresse nicht unterstützt.",
+      "failed": "Passkey-Anmeldung fehlgeschlagen."
+    },
+    "twoFactor": {
+      "title": "Zwei-Faktor-Bestätigung",
+      "subtitle": "Bestätigen Sie die Anmeldung mit einem Passkey, Authenticator-Code oder Wiederherstellungscode.",
+      "verifyWithPasskey": "Mit Passkey bestätigen",
+      "codeLabel": "6-stelliger Authenticator-Code",
+      "recoveryLabel": "Wiederherstellungscode",
+      "verifyBtn": "Bestätigen",
+      "useRecovery": "Wiederherstellungscode verwenden",
+      "useTotp": "Authenticator-Code verwenden",
+      "backToLogin": "Zurück zur Anmeldung",
+      "invalidCode": "Der eingegebene Code ist ungültig oder wurde bereits verwendet.",
+      "expired": "Die 2FA-Sitzung ist abgelaufen. Bitte melden Sie sich erneut an."
+    }
   },
   "destinations": {
     "types": {
@@ -647,7 +667,8 @@
       "config": "Konfig-Vorschau",
       "diagnostics": "Diagnose",
       "backup": "Backup & Wiederherstellung",
-      "password": "Passwort"
+      "password": "Passwort",
+      "security": "Sicherheit"
     },
     "network": {
       "externalIp": "Externe IP-Adresse",
@@ -712,7 +733,55 @@
       "confirm": "Neues Passwort bestätigen",
       "submit": "Passwort aktualisieren",
       "success": "Passwort aktualisiert."
+    },
+    "security": {
+      "confirmPassword": "Aktuelles Passwort bestätigen",
+      "totp": {
+        "title": "Authenticator-App (TOTP)",
+        "subtitle": "Schützen Sie die Anmeldung mit 6-stelligen Einmalcodes aus einer Authenticator-App.",
+        "setupBtn": "Authenticator einrichten",
+        "qrAlt": "TOTP-QR-Code für Authenticator-App",
+        "scanHint": "Scannen Sie den QR-Code mit Ihrer Authenticator-App (z. B. Aegis, 1Password, Apple Passwörter oder Google Authenticator) und geben Sie den ersten 6-stelligen Code ein.",
+        "manualKey": "Manueller Einrichtungsschlüssel",
+        "confirmLabel": "6-stelliger Bestätigungscode",
+        "activateBtn": "TOTP aktivieren",
+        "disableBtn": "TOTP deaktivieren",
+        "enableSuccess": "Authenticator-App wurde aktiviert.",
+        "disableSuccess": "Authenticator-App wurde deaktiviert."
+      },
+      "recovery": {
+        "title": "Wiederherstellungscodes",
+        "onceHint": "Speichern Sie diese Codes jetzt sicher ab — sie werden nur einmal angezeigt. Jeder Code gilt nur einmal.",
+        "copyAll": "Alle kopieren",
+        "remaining": "Verbleibende Wiederherstellungscodes: {count}",
+        "regenerateBtn": "Codes neu erzeugen",
+        "regenerated": "Neue Wiederherstellungscodes erstellt."
+      },
+      "passkeys": {
+        "title": "Passkeys (WebAuthn / FIDO2)",
+        "subtitle": "Verwenden Sie Face ID, Touch ID, Windows Hello oder einen Sicherheitsschlüssel als 2FA oder passwortlosen Login.",
+        "nameLabel": "Bezeichnung",
+        "namePlaceholder": "z. B. MacBook Touch ID oder YubiKey",
+        "addBtn": "Passkey hinzufügen",
+        "empty": "Noch keine Passkeys registriert.",
+        "synced": "Synchronisiert",
+        "created": "Erstellt",
+        "lastUsed": "Zuletzt verwendet",
+        "neverUsed": "Noch nie",
+        "registerSuccess": "Passkey erfolgreich registriert.",
+        "alreadyRegistered": "Dieser Passkey ist bereits registriert."
+      }
     }
+  },
+  "pwa": {
+    "install": "App installieren",
+    "installed": "SimplePBX wurde installiert.",
+    "updateAvailable": "Neue Version verfügbar",
+    "updateNow": "Aktualisieren",
+    "updating": "Wird aktualisiert…",
+    "updateActiveCallHint": "Aktiver Anruf — erst nach dem Auflegen aktualisieren.",
+    "offlineTitle": "Offline",
+    "offlineHint": "Keine Verbindung zum SimplePBX-Server."
   },
   "softphone": {
     "title": "WebRTC-Softphone",
