@@ -51,6 +51,18 @@ const router = createRouter({
           meta: { titleKey: 'nav.routing' },
         },
         {
+          path: 'routing/inbound/new/flow',
+          name: 'inbound-flow-create',
+          component: () => import('@/views/CallFlowEditorView.vue'),
+          meta: { titleKey: 'flow.title', fullBleed: true },
+        },
+        {
+          path: 'routing/inbound/:id/flow',
+          name: 'inbound-flow-edit',
+          component: () => import('@/views/CallFlowEditorView.vue'),
+          meta: { titleKey: 'flow.title', fullBleed: true },
+        },
+        {
           path: 'ring-groups',
           name: 'ring-groups',
           component: () => import('@/views/RingGroupsView.vue'),

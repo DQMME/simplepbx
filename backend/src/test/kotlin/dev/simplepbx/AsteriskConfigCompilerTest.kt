@@ -3,6 +3,13 @@ package dev.simplepbx
 import dev.simplepbx.asterisk.AsteriskConfigCompiler
 import dev.simplepbx.asterisk.PbxSnapshot
 import dev.simplepbx.domain.AudioFileDto
+import dev.simplepbx.domain.CallFlowDefinition
+import dev.simplepbx.domain.CallFlowEdge
+import dev.simplepbx.domain.CallFlowIvrBranch
+import dev.simplepbx.domain.CallFlowNode
+import dev.simplepbx.domain.CallFlowNodeConfig
+import dev.simplepbx.domain.CallFlowNodeType
+import dev.simplepbx.domain.CallFlowPosition
 import dev.simplepbx.domain.ConferenceDto
 import dev.simplepbx.domain.Destination
 import dev.simplepbx.domain.DestinationType
@@ -310,5 +317,214 @@ class AsteriskConfigCompilerTest {
             mohClasses = listOf(MohClassDto(1, "default", "files")),
         )
         assertEquals(AsteriskConfigCompiler.compile(snapshot), AsteriskConfigCompiler.compile(snapshot))
+    }
+
+    @Test
+    fun `compiles enhanced ring groups with availability check, audio prompts, MOH default, dynamic ringback, and voicemail s flag`() {
+        val snapshot = PbxSnapshot(
+            settings = SystemSettingsDto(),
+            trunks = emptyList(),
+            extensions = listOf(
+                ExtensionDto(
+                    id = 1, number = "100", name = "Anna", callerIdName = "Anna", callerIdNumber = "100",
+                    password = "pw1", endpointType = "BOTH", codecs = "opus,alaw",
+                    ringTimeout = 20, voicemailEnabled = true, voicemailPin = "1234",
+                    voicemailEmail = "", voicemailAttach = false, dndEnabled = false,
+                    pickupGroup = "1", callGroup = "1", enabled = true, notes = "",
+                ),
+                ExtensionDto(
+                    id = 2, number = "101", name = "Ben", callerIdName = "Ben", callerIdNumber = "101",
+                    password = "pw2", endpointType = "SIP", codecs = "alaw",
+                    ringTimeout = 20, voicemailEnabled = false, voicemailPin = "",
+                    voicemailEmail = "", voicemailAttach = false, dndEnabled = true,
+                    pickupGroup = "1", callGroup = "1", enabled = true, notes = "",
+                ),
+            ),
+            inboundRoutes = emptyList(),
+            outboundRoutes = emptyList(),
+            ringGroups = listOf(
+                RingGroupDto(
+                    id = 1, number = "600", name = "MohDefault", strategy = "RING_ALL",
+                    memberExtensionIds = listOf(1, 2), ringTimeout = 30, cidPrefix = "M:",
+                    mohClass = "default", ringMusicMode = "MOH",
+                    connectingAudioId = 1, unavailableAudioId = 2, voicemailSkipGreeting = true,
+                    failoverDest = Destination(DestinationType.VOICEMAIL, id = 1), enabled = true,
+                ),
+                RingGroupDto(
+                    id = 2, number = "601", name = "RingbackGroup", strategy = "HUNT",
+                    memberExtensionIds = listOf(1), ringTimeout = 25, cidPrefix = "",
+                    mohClass = "default", ringMusicMode = "RINGBACK",
+                    connectingAudioId = null, unavailableAudioId = 2, voicemailSkipGreeting = false,
+                    failoverDest = Destination(DestinationType.VOICEMAIL, id = 1), enabled = true,
+                ),
+            ),
+            ivrs = emptyList(),
+            timeGroups = emptyList(),
+            holidays = emptyList(),
+            timeConditions = emptyList(),
+            queues = emptyList(),
+            conferences = emptyList(),
+            audioFiles = listOf(
+                AudioFileDto(1, "Conn", "ANNOUNCEMENT", "default", "connkey", "conn.wav", 2, 100, "2026-01-01T00:00:00Z"),
+                AudioFileDto(2, "Unavail", "ANNOUNCEMENT", "default", "unavailkey", "unavail.wav", 3, 100, "2026-01-01T00:00:00Z"),
+            ),
+            mohClasses = listOf(MohClassDto(1, "default", "files")),
+        )
+
+        val dp = AsteriskConfigCompiler.compile(snapshot).first { it.name == "extensions_simplepbx.conf" }.content
+        val rg1 = dp.substringAfter("[ringgroup-1]").substringBefore("[ringgroup-2]")
+        assertTrue(rg1.contains("DB_EXISTS(DND/100)"))
+        assertTrue(rg1.contains("DEVICE_STATE(PJSIP/100)"))
+        assertTrue(rg1.contains("DEVICE_STATE(PJSIP/100-webrtc)"))
+        assertFalse(rg1.contains("DND/101")) // dndEnabled member filtered out
+        assertTrue(rg1.contains("GotoIf($[\"\${RG_AVAIL}\"=\"0\"]?unavailable)"))
+        assertTrue(rg1.contains("GotoIf($[\"\${CHANNEL(state)}\"=\"Up\"]?rg_conn_answered)"))
+        assertTrue(rg1.contains("Answer(300)"))
+        assertTrue(rg1.contains("Playback(custom/connkey)"))
+        assertTrue(rg1.contains("Set(RG_DIAL_OPTS=tm(default))"))
+        assertTrue(rg1.contains("Dial(PJSIP/100&PJSIP/100-webrtc,30,\${RG_DIAL_OPTS})"))
+        assertTrue(rg1.contains("Playback(custom/unavailkey)"))
+        assertTrue(rg1.contains("VoiceMail(100@default,s)"))
+
+        val rg2 = dp.substringAfter("[ringgroup-2]").substringBefore("\n[")
+        assertTrue(rg2.contains("ExecIf($[\"\${CHANNEL(state)}\"=\"Up\"]?Set(RG_DIAL_OPTS=tr):Set(RG_DIAL_OPTS=t))"))
+        assertFalse(rg2.contains("Playback(custom/connkey)"))
+        assertTrue(rg2.contains("Playback(custom/unavailkey)"))
+        assertTrue(rg2.contains("VoiceMail(100@default,u)"))
+    }
+
+    @Test
+    fun `compiles complex multi-branch call flow with all node types, isolated IVR, step guard, and determinism`() {
+        val pos = CallFlowPosition(0.0, 0.0)
+        val flow = CallFlowDefinition(
+            version = 1,
+            nodes = listOf(
+                CallFlowNode("start", CallFlowNodeType.START, "Start", pos),
+                CallFlowNode("tc1", CallFlowNodeType.TIME_CONDITION, "Hours", pos, CallFlowNodeConfig(timeGroupId = 1, useHolidays = true)),
+                CallFlowNode("avail1", CallFlowNodeType.AVAILABILITY_CHECK, "Check", pos, CallFlowNodeConfig(memberExtensionIds = listOf(1))),
+                CallFlowNode(
+                    "ivr1", CallFlowNodeType.IVR_MENU, "MainMenu", pos,
+                    CallFlowNodeConfig(
+                        greetingAudioId = 1,
+                        invalidAudioId = 2,
+                        timeoutAudioId = 2,
+                        timeoutSeconds = 9,
+                        maxRetries = 2,
+                        directDialExtensions = true,
+                        ivrBranches = listOf(CallFlowIvrBranch("1", "Sales"), CallFlowIvrBranch("*", "Star"), CallFlowIvrBranch("#", "Hash")),
+                    ),
+                ),
+                CallFlowNode("rg_ref", CallFlowNodeType.RING_GROUP, "RefRG", pos, CallFlowNodeConfig(ringGroupId = 1, splitOfflineBranch = false)),
+                CallFlowNode(
+                    "rg_inline", CallFlowNodeType.RING_GROUP, "InlineRG", pos,
+                    CallFlowNodeConfig(
+                        memberExtensionIds = listOf(1, 2),
+                        strategy = "MEMORY_HUNT",
+                        ringTimeout = 20,
+                        cidPrefix = "FLOW:",
+                        ringMusicMode = "MOH",
+                        mohClass = "jazz",
+                        connectingAudioId = 1,
+                        unavailableAudioId = 2,
+                        splitOfflineBranch = true,
+                    ),
+                ),
+                CallFlowNode("ext1", CallFlowNodeType.EXTENSION, "Alice", pos, CallFlowNodeConfig(extensionId = 1, ringTimeout = 15, ringMusicMode = "MOH", mohClass = "default")),
+                CallFlowNode("q1", CallFlowNodeType.QUEUE, "Support", pos, CallFlowNodeConfig(queueId = 1)),
+                CallFlowNode("ann1", CallFlowNodeType.ANNOUNCEMENT, "Notice", pos, CallFlowNodeConfig(audioId = 1)),
+                CallFlowNode("vm1", CallFlowNodeType.VOICEMAIL, "VM", pos, CallFlowNodeConfig(extensionId = 1, voicemailGreeting = "SKIP")),
+                CallFlowNode("conf1", CallFlowNodeType.CONFERENCE, "Room", pos, CallFlowNodeConfig(conferenceId = 1)),
+                CallFlowNode("extnum1", CallFlowNodeType.EXTERNAL, "Mobile", pos, CallFlowNodeConfig(externalNumber = "+491701234567")),
+                CallFlowNode("end_busy", CallFlowNodeType.END, "BusyEnd", pos, CallFlowNodeConfig(endAction = "BUSY")),
+                CallFlowNode("end_hang", CallFlowNodeType.END, "HangEnd", pos, CallFlowNodeConfig(endAction = "HANGUP")),
+            ),
+            edges = listOf(
+                CallFlowEdge("e1", "start", "next", "tc1"),
+                CallFlowEdge("e2", "tc1", "open", "avail1"),
+                CallFlowEdge("e3", "tc1", "closed", "ann1"),
+                CallFlowEdge("e4", "ann1", "next", "vm1"),
+                CallFlowEdge("e5", "avail1", "available", "ivr1"),
+                CallFlowEdge("e6", "avail1", "offline", "rg_ref"),
+                CallFlowEdge("e7", "ivr1", "digit_1", "rg_inline"),
+                CallFlowEdge("e8", "ivr1", "digit_star", "conf1"),
+                CallFlowEdge("e9", "ivr1", "digit_hash", "extnum1"),
+                CallFlowEdge("e10", "ivr1", "invalid", "ext1"),
+                CallFlowEdge("e11", "ivr1", "timeout", "q1"),
+                CallFlowEdge("e12", "rg_ref", "unavailable", "end_hang"),
+                CallFlowEdge("e13", "rg_inline", "offline", "vm1"),
+                CallFlowEdge("e14", "rg_inline", "noanswer", "end_busy"),
+                CallFlowEdge("e15", "ext1", "unavailable", "vm1"),
+                CallFlowEdge("e16", "q1", "failover", "end_hang"),
+            ),
+        )
+
+        val snapshot = PbxSnapshot(
+            settings = SystemSettingsDto(timezone = "Europe/Berlin"),
+            trunks = emptyList(),
+            extensions = listOf(
+                ExtensionDto(1, "100", "Anna", "Anna", "100", "pw1", endpointType = "BOTH", codecs = "opus,alaw", ringTimeout = 20, voicemailEnabled = true, voicemailPin = "1234", voicemailEmail = "", voicemailAttach = false, dndEnabled = false, pickupGroup = "1", callGroup = "1", enabled = true, notes = ""),
+                ExtensionDto(2, "101", "Ben", "Ben", "101", "pw2", endpointType = "SIP", codecs = "alaw", ringTimeout = 20, voicemailEnabled = false, voicemailPin = "", voicemailEmail = "", voicemailAttach = false, dndEnabled = false, pickupGroup = "1", callGroup = "1", enabled = true, notes = ""),
+            ),
+            inboundRoutes = listOf(
+                InboundRouteDto(10, "VisualRoute", null, "", "", "VR ", 1, Destination(DestinationType.HANGUP), true, flow = flow),
+            ),
+            outboundRoutes = emptyList(),
+            ringGroups = listOf(
+                RingGroupDto(1, "600", "Sales", "RING_ALL", listOf(1), 30, "RG:", "jazz", "MOH", 1, 2, true, Destination(DestinationType.HANGUP), true),
+            ),
+            ivrs = emptyList(),
+            timeGroups = listOf(TimeGroupDto(1, "Office", listOf(TimeRuleDto("08:00", "17:00", "mon-fri")))),
+            holidays = listOf(HolidayDto(1, "Neujahr", "2026-01-01", true)),
+            timeConditions = emptyList(),
+            queues = listOf(QueueDto(1, "800", "Support", "ringall", "default", 15, 5, 120, 30, false, true, false, Destination(DestinationType.HANGUP), emptyList(), true)),
+            conferences = listOf(ConferenceDto(1, "900", "Standup", "", "", false, false, 10, true)),
+            audioFiles = listOf(
+                AudioFileDto(1, "Greeting", "ANNOUNCEMENT", "default", "greet1", "g.wav", 4, 100, "2026-01-01T00:00:00Z"),
+                AudioFileDto(2, "Fallback", "ANNOUNCEMENT", "default", "fall2", "f.wav", 3, 100, "2026-01-01T00:00:00Z"),
+            ),
+            mohClasses = listOf(MohClassDto(1, "default", "files"), MohClassDto(2, "jazz", "files")),
+        )
+
+        val compiled1 = AsteriskConfigCompiler.compile(snapshot)
+        val compiled2 = AsteriskConfigCompiler.compile(snapshot)
+        assertEquals(compiled1, compiled2)
+
+        val dp = compiled1.first { it.name == "extensions_simplepbx.conf" }.content
+        assertTrue(dp.contains("[inroute-10]"))
+        assertTrue(dp.contains("Set(__FLOW_STEPS=0)"))
+        assertTrue(dp.contains("Goto(flow-inroute-10,s,1)"))
+
+        val flowSection = dp.substringAfter("[flow-inroute-10]").substringBefore("[flow-inroute-10-ivr-")
+        assertTrue(flowSection.contains("Set(__XFER_FLAGS=t)"))
+        assertTrue(flowSection.contains("Set(__TRANSFER_CONTEXT=from-internal-extensions)"))
+        assertTrue(flowSection.contains("GotoIf($[\${FLOW_STEPS} > 40]?flow-abort)"))
+        assertTrue(flowSection.contains("same => n(flow-abort),NoOp(Call flow step limit exceeded)"))
+        assertTrue(flowSection.contains("Congestion(3)"))
+        assertTrue(flowSection.contains("GotoIfTime(08:00-17:00,mon-fri,*,*,Europe/Berlin?"))
+        assertTrue(flowSection.contains("GotoIfTime(*,*,1,jan,Europe/Berlin?"))
+        assertTrue(flowSection.contains("Playback(custom/greet1)"))
+        assertTrue(flowSection.contains("Playback(custom/fall2)"))
+        assertTrue(flowSection.contains("Set(CF_DIAL_OPTS=tm(jazz))"))
+        assertTrue(flowSection.contains("Set(CF_DIAL_OPTS=tm(default))"))
+        assertTrue(flowSection.contains("VoiceMail(100@default,s)"))
+        assertTrue(flowSection.contains("Goto(conf-1,s,1)"))
+        assertTrue(flowSection.contains("Goto(outbound-routes,+491701234567,1)"))
+        assertTrue(flowSection.contains("Queue(queue-1,t,,,120)"))
+        assertTrue(flowSection.contains("Busy(5)"))
+        assertTrue(flowSection.contains("RGMEM/flow-10-"))
+
+        // Verify no duplicate labels inside [flow-inroute-10]
+        val labels = Regex("""same => n\(([^)]+)\),""").findAll(flowSection).map { it.groupValues[1] }.toList()
+        assertEquals(labels.size, labels.distinct().size, "Duplicate labels found in flow context: $labels")
+
+        // Verify isolated IVR context jumps back into flow-inroute-10
+        val ivrSection = dp.substringAfter("[flow-inroute-10-ivr-").substringBefore("\n[")
+        assertTrue(ivrSection.contains("include => from-internal-extensions"))
+        assertTrue(ivrSection.contains("Background(custom/greet1)"))
+        assertTrue(ivrSection.contains("WaitExten(9)"))
+        assertTrue(ivrSection.contains("exten => 1,1,NoOp(Flow IVR Option 1)"))
+        assertTrue(ivrSection.contains("exten => *,1,NoOp(Flow IVR Option *)"))
+        assertTrue(ivrSection.contains("exten => #,1,NoOp(Flow IVR Option #)"))
+        assertTrue(ivrSection.contains("Goto(flow-inroute-10,s,n"))
     }
 }

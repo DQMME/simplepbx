@@ -447,6 +447,7 @@ data class InboundRouteDto(
     val priority: Int,
     val destination: Destination,
     val enabled: Boolean,
+    val flow: CallFlowDefinition? = null,
 )
 
 @Serializable
@@ -457,8 +458,9 @@ data class InboundRouteRequest(
     val cidFilter: String = "",
     val cidPrefix: String = "",
     val priority: Int = 10,
-    val destination: Destination,
+    val destination: Destination = Destination(DestinationType.HANGUP),
     val enabled: Boolean = true,
+    val flow: CallFlowDefinition? = null,
 )
 
 @Serializable
@@ -496,6 +498,10 @@ data class RingGroupDto(
     val ringTimeout: Int,
     val cidPrefix: String,
     val mohClass: String,
+    val ringMusicMode: String = "RINGBACK",
+    val connectingAudioId: Int? = null,
+    val unavailableAudioId: Int? = null,
+    val voicemailSkipGreeting: Boolean = true,
     val failoverDest: Destination,
     val enabled: Boolean,
 )
@@ -509,6 +515,10 @@ data class RingGroupRequest(
     val ringTimeout: Int = 30,
     val cidPrefix: String = "",
     val mohClass: String = "default",
+    val ringMusicMode: String = "RINGBACK",
+    val connectingAudioId: Int? = null,
+    val unavailableAudioId: Int? = null,
+    val voicemailSkipGreeting: Boolean = true,
     val failoverDest: Destination = Destination(DestinationType.HANGUP),
     val enabled: Boolean = true,
 )

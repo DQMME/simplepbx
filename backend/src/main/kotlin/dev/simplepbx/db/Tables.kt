@@ -126,6 +126,7 @@ object InboundRoutesTable : Table("inbound_routes") {
     val cidPrefix = varchar("cid_prefix", 40).default("")
     val priority = integer("priority").default(10)
     val destinationJson = text("destination_json")
+    val flowJson = text("flow_json").nullable()
     val enabled = bool("enabled").default(true)
     override val primaryKey = PrimaryKey(id)
 }
@@ -143,20 +144,6 @@ object OutboundRoutesTable : Table("outbound_routes") {
     override val primaryKey = PrimaryKey(id)
 }
 
-object RingGroupsTable : Table("ring_groups") {
-    val id = integer("id").autoIncrement()
-    val number = varchar("number", 20).uniqueIndex()
-    val name = varchar("name", 100)
-    val strategy = varchar("strategy", 24).default("RING_ALL")
-    val memberExtensionIdsJson = text("member_extension_ids_json")
-    val ringTimeout = integer("ring_timeout").default(30)
-    val cidPrefix = varchar("cid_prefix", 40).default("")
-    val mohClass = varchar("moh_class", 40).default("default")
-    val failoverDestJson = text("failover_dest_json")
-    val enabled = bool("enabled").default(true)
-    override val primaryKey = PrimaryKey(id)
-}
-
 object AudioFilesTable : Table("audio_files") {
     val id = integer("id").autoIncrement()
     val name = varchar("name", 120)
@@ -167,6 +154,24 @@ object AudioFilesTable : Table("audio_files") {
     val durationSeconds = integer("duration_seconds").default(0)
     val sizeBytes = long("size_bytes").default(0)
     val createdAt = text("created_at")
+    override val primaryKey = PrimaryKey(id)
+}
+
+object RingGroupsTable : Table("ring_groups") {
+    val id = integer("id").autoIncrement()
+    val number = varchar("number", 20).uniqueIndex()
+    val name = varchar("name", 100)
+    val strategy = varchar("strategy", 24).default("RING_ALL")
+    val memberExtensionIdsJson = text("member_extension_ids_json")
+    val ringTimeout = integer("ring_timeout").default(30)
+    val cidPrefix = varchar("cid_prefix", 40).default("")
+    val mohClass = varchar("moh_class", 40).default("default")
+    val ringMusicMode = varchar("ring_music_mode", 16).default("RINGBACK")
+    val connectingAudioId = integer("connecting_audio_id").references(AudioFilesTable.id, onDelete = ReferenceOption.RESTRICT).nullable()
+    val unavailableAudioId = integer("unavailable_audio_id").references(AudioFilesTable.id, onDelete = ReferenceOption.RESTRICT).nullable()
+    val voicemailSkipGreeting = bool("voicemail_skip_greeting").default(true)
+    val failoverDestJson = text("failover_dest_json")
+    val enabled = bool("enabled").default(true)
     override val primaryKey = PrimaryKey(id)
 }
 
@@ -314,8 +319,8 @@ val AllTables = arrayOf(
     ExtensionsTable,
     InboundRoutesTable,
     OutboundRoutesTable,
-    RingGroupsTable,
     AudioFilesTable,
+    RingGroupsTable,
     IvrMenusTable,
     IvrOptionsTable,
     TimeGroupsTable,

@@ -10,6 +10,8 @@ import dev.simplepbx.db.OutboundRoutesTable
 import dev.simplepbx.db.SipTrunksTable
 import dev.simplepbx.db.SystemSettingsTable
 import dev.simplepbx.domain.ApiException
+import dev.simplepbx.domain.CallFlowDefinition
+import dev.simplepbx.domain.CallFlowValidator
 import dev.simplepbx.domain.Destination
 import dev.simplepbx.domain.DestinationType
 import dev.simplepbx.domain.ExtensionCredentialsDto
@@ -712,11 +714,13 @@ class InboundRouteService(
         val cidFilter = AsteriskSanitizer.validateCidFilter(req.cidFilter)
         val cidPrefix = AsteriskSanitizer.validateCidPrefix(req.cidPrefix)
         val dest = validateDestination(req.destination)
+        req.flow?.let { CallFlowValidator.validateStructure(it) }
         val id = db.dbQuery {
             if (req.trunkId != null && SipTrunksTable.selectAll().where { SipTrunksTable.id eq req.trunkId }.empty()) {
                 throw ApiException.BadRequest("Referenced trunk does not exist")
             }
             assertDestinationTargetExists(dest, "destination")
+            req.flow?.let { CallFlowValidator.validateReferencesInTx(it) }
             InboundRoutesTable.insert {
                 it[InboundRoutesTable.name] = name
                 it[trunkId] = req.trunkId
@@ -725,6 +729,7 @@ class InboundRouteService(
                 it[InboundRoutesTable.cidPrefix] = cidPrefix
                 it[priority] = req.priority
                 it[destinationJson] = json.encodeToString(dest)
+                it[flowJson] = req.flow?.let { flow -> json.encodeToString(flow) }
                 it[enabled] = req.enabled
             } get InboundRoutesTable.id
         }
@@ -738,6 +743,7 @@ class InboundRouteService(
         val cidFilter = AsteriskSanitizer.validateCidFilter(req.cidFilter)
         val cidPrefix = AsteriskSanitizer.validateCidPrefix(req.cidPrefix)
         val dest = validateDestination(req.destination)
+        req.flow?.let { CallFlowValidator.validateStructure(it) }
         db.dbQuery {
             if (InboundRoutesTable.selectAll().where { InboundRoutesTable.id eq id }.empty()) {
                 throw ApiException.NotFound("Inbound route not found")
@@ -746,6 +752,7 @@ class InboundRouteService(
                 throw ApiException.BadRequest("Referenced trunk does not exist")
             }
             assertDestinationTargetExists(dest, "destination")
+            req.flow?.let { CallFlowValidator.validateReferencesInTx(it) }
             InboundRoutesTable.update({ InboundRoutesTable.id eq id }) {
                 it[InboundRoutesTable.name] = name
                 it[trunkId] = req.trunkId
@@ -754,6 +761,7 @@ class InboundRouteService(
                 it[InboundRoutesTable.cidPrefix] = cidPrefix
                 it[priority] = req.priority
                 it[destinationJson] = json.encodeToString(dest)
+                it[flowJson] = req.flow?.let { flow -> json.encodeToString(flow) }
                 it[enabled] = req.enabled
             }
         }
@@ -779,6 +787,7 @@ class InboundRouteService(
         priority = this[InboundRoutesTable.priority],
         destination = json.decodeFromString(this[InboundRoutesTable.destinationJson]),
         enabled = this[InboundRoutesTable.enabled],
+        flow = this[InboundRoutesTable.flowJson]?.let { json.decodeFromString<CallFlowDefinition>(it) },
     )
 }
 

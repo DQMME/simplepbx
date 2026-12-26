@@ -55,6 +55,7 @@ class RingGroupService(
     private val configApply: ConfigApplyService,
 ) {
     private val allowedStrategies = setOf("RING_ALL", "HUNT", "MEMORY_HUNT", "RANDOM")
+    private val allowedRingMusicModes = setOf("RINGBACK", "MOH")
 
     suspend fun list(): List<RingGroupDto> = db.dbQuery {
         RingGroupsTable.selectAll().map { it.toDto() }.sortedBy { it.number }
@@ -73,6 +74,10 @@ class RingGroupService(
         if (req.ringTimeout !in 5..180) throw ApiException.BadRequest("ringTimeout must be between 5 and 180")
         val cidPrefix = AsteriskSanitizer.validateCidPrefix(req.cidPrefix)
         val mohClass = AsteriskSanitizer.validateMohClass(req.mohClass.ifBlank { "default" })
+        val ringMusicMode = req.ringMusicMode.uppercase()
+        if (ringMusicMode !in allowedRingMusicModes) {
+            throw ApiException.BadRequest("ringMusicMode must be RINGBACK or MOH")
+        }
         val failover = validateDestination(req.failoverDest, "failoverDest")
         val members = req.memberExtensionIds.distinct()
 
@@ -81,6 +86,8 @@ class RingGroupService(
             if (MohClassesTable.selectAll().where { MohClassesTable.name eq mohClass }.empty()) {
                 throw ApiException.BadRequest("MoH class '$mohClass' does not exist")
             }
+            validateAnnouncementAudio(req.connectingAudioId, "connectingAudioId")
+            validateAnnouncementAudio(req.unavailableAudioId, "unavailableAudioId")
             assertDestinationTargetExists(failover, "failoverDest")
             val extIds = ExtensionsTable.selectAll().map { it[ExtensionsTable.id] }.toSet()
             members.forEach { if (it !in extIds) throw ApiException.BadRequest("Extension id $it does not exist") }
@@ -92,6 +99,10 @@ class RingGroupService(
                 it[ringTimeout] = req.ringTimeout
                 it[RingGroupsTable.cidPrefix] = cidPrefix
                 it[RingGroupsTable.mohClass] = mohClass
+                it[RingGroupsTable.ringMusicMode] = ringMusicMode
+                it[connectingAudioId] = req.connectingAudioId
+                it[unavailableAudioId] = req.unavailableAudioId
+                it[voicemailSkipGreeting] = req.voicemailSkipGreeting
                 it[failoverDestJson] = json.encodeToString(failover)
                 it[enabled] = req.enabled
             } get RingGroupsTable.id
@@ -108,6 +119,10 @@ class RingGroupService(
         if (req.ringTimeout !in 5..180) throw ApiException.BadRequest("ringTimeout must be between 5 and 180")
         val cidPrefix = AsteriskSanitizer.validateCidPrefix(req.cidPrefix)
         val mohClass = AsteriskSanitizer.validateMohClass(req.mohClass.ifBlank { "default" })
+        val ringMusicMode = req.ringMusicMode.uppercase()
+        if (ringMusicMode !in allowedRingMusicModes) {
+            throw ApiException.BadRequest("ringMusicMode must be RINGBACK or MOH")
+        }
         val failover = validateDestination(req.failoverDest, "failoverDest")
         val members = req.memberExtensionIds.distinct()
 
@@ -119,6 +134,8 @@ class RingGroupService(
             if (MohClassesTable.selectAll().where { MohClassesTable.name eq mohClass }.empty()) {
                 throw ApiException.BadRequest("MoH class '$mohClass' does not exist")
             }
+            validateAnnouncementAudio(req.connectingAudioId, "connectingAudioId")
+            validateAnnouncementAudio(req.unavailableAudioId, "unavailableAudioId")
             assertDestinationTargetExists(failover, "failoverDest")
             val extIds = ExtensionsTable.selectAll().map { it[ExtensionsTable.id] }.toSet()
             members.forEach { if (it !in extIds) throw ApiException.BadRequest("Extension id $it does not exist") }
@@ -130,6 +147,10 @@ class RingGroupService(
                 it[ringTimeout] = req.ringTimeout
                 it[RingGroupsTable.cidPrefix] = cidPrefix
                 it[RingGroupsTable.mohClass] = mohClass
+                it[RingGroupsTable.ringMusicMode] = ringMusicMode
+                it[connectingAudioId] = req.connectingAudioId
+                it[unavailableAudioId] = req.unavailableAudioId
+                it[voicemailSkipGreeting] = req.voicemailSkipGreeting
                 it[failoverDestJson] = json.encodeToString(failover)
                 it[enabled] = req.enabled
             }
@@ -148,6 +169,15 @@ class RingGroupService(
         configApply.markDirty()
     }
 
+    private fun validateAnnouncementAudio(audioId: Int?, field: String) {
+        if (audioId == null) return
+        val row = AudioFilesTable.selectAll().where { AudioFilesTable.id eq audioId }.singleOrNull()
+            ?: throw ApiException.BadRequest("$field references non-existent audio file id $audioId")
+        if (row[AudioFilesTable.category] != "ANNOUNCEMENT") {
+            throw ApiException.BadRequest("$field must reference an ANNOUNCEMENT audio file, not MOH")
+        }
+    }
+
     private fun ResultRow.toDto() = RingGroupDto(
         id = this[RingGroupsTable.id],
         number = this[RingGroupsTable.number],
@@ -157,6 +187,10 @@ class RingGroupService(
         ringTimeout = this[RingGroupsTable.ringTimeout],
         cidPrefix = this[RingGroupsTable.cidPrefix],
         mohClass = this[RingGroupsTable.mohClass],
+        ringMusicMode = this[RingGroupsTable.ringMusicMode],
+        connectingAudioId = this[RingGroupsTable.connectingAudioId],
+        unavailableAudioId = this[RingGroupsTable.unavailableAudioId],
+        voicemailSkipGreeting = this[RingGroupsTable.voicemailSkipGreeting],
         failoverDest = json.decodeFromString(this[RingGroupsTable.failoverDestJson]),
         enabled = this[RingGroupsTable.enabled],
     )

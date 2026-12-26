@@ -20,6 +20,8 @@ import dev.simplepbx.db.TimeConditionsTable
 import dev.simplepbx.db.TimeGroupsTable
 import dev.simplepbx.domain.ApiException
 import dev.simplepbx.domain.AudioFileDto
+import dev.simplepbx.domain.CallFlowDefinition
+import dev.simplepbx.domain.CallFlowValidator
 import dev.simplepbx.domain.ConferenceDto
 import dev.simplepbx.domain.ConfigApplyResultDto
 import dev.simplepbx.domain.ConfigPreviewDto
@@ -211,6 +213,7 @@ class ConfigApplyService(
                 priority = row[InboundRoutesTable.priority],
                 destination = json.decodeFromString(row[InboundRoutesTable.destinationJson]),
                 enabled = row[InboundRoutesTable.enabled],
+                flow = row[InboundRoutesTable.flowJson]?.let { json.decodeFromString<CallFlowDefinition>(it) },
             )
         }
 
@@ -238,6 +241,10 @@ class ConfigApplyService(
                 ringTimeout = row[RingGroupsTable.ringTimeout],
                 cidPrefix = row[RingGroupsTable.cidPrefix],
                 mohClass = row[RingGroupsTable.mohClass],
+                ringMusicMode = row[RingGroupsTable.ringMusicMode],
+                connectingAudioId = row[RingGroupsTable.connectingAudioId],
+                unavailableAudioId = row[RingGroupsTable.unavailableAudioId],
+                voicemailSkipGreeting = row[RingGroupsTable.voicemailSkipGreeting],
                 failoverDest = json.decodeFromString(row[RingGroupsTable.failoverDestJson]),
                 enabled = row[RingGroupsTable.enabled],
             )
@@ -476,6 +483,10 @@ class ConfigApplyService(
             AsteriskSanitizer.validateCidFilter(r.cidFilter, "inboundRoute.cidFilter")
             AsteriskSanitizer.validateCidPrefix(r.cidPrefix, "inboundRoute.cidPrefix")
             validateDest(r.destination)
+            r.flow?.let { flow ->
+                CallFlowValidator.validateStructure(flow)
+                CallFlowValidator.validateReferencesAgainstSnapshot(flow, snapshot)
+            }
         }
 
         snapshot.outboundRoutes.forEach { r ->
@@ -487,12 +498,23 @@ class ConfigApplyService(
         }
 
         val allowedRgStrategies = setOf("RING_ALL", "HUNT", "MEMORY_HUNT", "RANDOM")
+        val allowedRingMusicModes = setOf("RINGBACK", "MOH")
+        val audioById = snapshot.audioFiles.associateBy { it.id }
         snapshot.ringGroups.forEach { rg ->
             AsteriskSanitizer.validateExtensionNumber(rg.number, "ringGroup.number")
             AsteriskSanitizer.validateName(rg.name, "ringGroup.name")
             if (rg.strategy !in allowedRgStrategies) throw ApiException.BadRequest("Invalid ringGroup.strategy")
             AsteriskSanitizer.validateCidPrefix(rg.cidPrefix, "ringGroup.cidPrefix")
             AsteriskSanitizer.validateMohClass(rg.mohClass, "ringGroup.mohClass")
+            if (rg.ringMusicMode !in allowedRingMusicModes) throw ApiException.BadRequest("Invalid ringGroup.ringMusicMode")
+            rg.connectingAudioId?.let { audioId ->
+                val audio = audioById[audioId] ?: throw ApiException.BadRequest("ringGroup.connectingAudioId references non-existent audio file id $audioId")
+                if (audio.category != "ANNOUNCEMENT") throw ApiException.BadRequest("ringGroup.connectingAudioId must reference an ANNOUNCEMENT audio file")
+            }
+            rg.unavailableAudioId?.let { audioId ->
+                val audio = audioById[audioId] ?: throw ApiException.BadRequest("ringGroup.unavailableAudioId references non-existent audio file id $audioId")
+                if (audio.category != "ANNOUNCEMENT") throw ApiException.BadRequest("ringGroup.unavailableAudioId must reference an ANNOUNCEMENT audio file")
+            }
             validateDest(rg.failoverDest)
         }
 

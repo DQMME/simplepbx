@@ -3,14 +3,23 @@ package dev.simplepbx
 import dev.simplepbx.asterisk.ConfigApplyService
 import dev.simplepbx.asterisk.NoopAmiGateway
 import dev.simplepbx.config.AppConfig
+import dev.simplepbx.db.AudioFilesTable
 import dev.simplepbx.db.CdrRecordsTable
 import dev.simplepbx.db.DatabaseFactory
 import dev.simplepbx.db.ExtensionsTable
+import dev.simplepbx.db.InboundRoutesTable
 import dev.simplepbx.domain.AcmeConfigDto
 import dev.simplepbx.domain.AcmeOverviewDto
 import dev.simplepbx.domain.AcmeProviderDto
 import dev.simplepbx.domain.AcmeTriggerRequest
 import dev.simplepbx.domain.AuthStatusResponse
+import dev.simplepbx.domain.CallFlowDefinition
+import dev.simplepbx.domain.CallFlowEdge
+import dev.simplepbx.domain.CallFlowIvrBranch
+import dev.simplepbx.domain.CallFlowNode
+import dev.simplepbx.domain.CallFlowNodeConfig
+import dev.simplepbx.domain.CallFlowNodeType
+import dev.simplepbx.domain.CallFlowPosition
 import dev.simplepbx.domain.DetectedNetworkDto
 import dev.simplepbx.domain.UpdateAcmeConfigRequest
 import dev.simplepbx.services.AudioService
@@ -1210,6 +1219,400 @@ class ApiIntegrationTest {
                 )
             }.status,
         )
+    }
+
+    @Test
+    fun `enhanced ring groups, call flow CRUD, validation, reference integrity, backup fail-closed, and legacy migration`() = testApplication {
+        // 1. Legacy ring_groups + inbound_routes migration (preserves MOH for non-default moh_class)
+        val legacyFlowDbPath = tempDir.resolve("legacy-ring-flow.db")
+        DriverManager.getConnection("jdbc:sqlite:${legacyFlowDbPath.toAbsolutePath()}").use { conn ->
+            conn.createStatement().use { stmt ->
+                stmt.execute(
+                    """
+                    CREATE TABLE ring_groups (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        number VARCHAR(20) NOT NULL UNIQUE,
+                        name VARCHAR(100) NOT NULL,
+                        strategy VARCHAR(24) NOT NULL DEFAULT 'RING_ALL',
+                        member_extension_ids_json TEXT NOT NULL,
+                        ring_timeout INTEGER NOT NULL DEFAULT 30,
+                        cid_prefix VARCHAR(40) NOT NULL DEFAULT '',
+                        moh_class VARCHAR(40) NOT NULL DEFAULT 'default',
+                        failover_dest_json TEXT NOT NULL,
+                        enabled INTEGER NOT NULL DEFAULT 1
+                    );
+                    """.trimIndent(),
+                )
+                stmt.execute(
+                    """
+                    INSERT INTO ring_groups (number, name, member_extension_ids_json, moh_class, failover_dest_json)
+                    VALUES ('600', 'DefaultRG', '[]', 'default', '{"type":"HANGUP"}');
+                    """.trimIndent(),
+                )
+                stmt.execute(
+                    """
+                    INSERT INTO ring_groups (number, name, member_extension_ids_json, moh_class, failover_dest_json)
+                    VALUES ('601', 'JazzRG', '[]', 'jazz', '{"type":"HANGUP"}');
+                    """.trimIndent(),
+                )
+                stmt.execute(
+                    """
+                    CREATE TABLE inbound_routes (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        name VARCHAR(100) NOT NULL,
+                        trunk_id INTEGER,
+                        did_pattern VARCHAR(64) NOT NULL DEFAULT '',
+                        cid_filter VARCHAR(64) NOT NULL DEFAULT '',
+                        cid_prefix VARCHAR(40) NOT NULL DEFAULT '',
+                        priority INTEGER NOT NULL DEFAULT 10,
+                        destination_json TEXT NOT NULL,
+                        enabled INTEGER NOT NULL DEFAULT 1
+                    );
+                    """.trimIndent(),
+                )
+            }
+        }
+        DatabaseFactory(legacyFlowDbPath).use { it.init() }
+        DriverManager.getConnection("jdbc:sqlite:${legacyFlowDbPath.toAbsolutePath()}").use { conn ->
+            conn.createStatement().use { stmt ->
+                stmt.executeQuery(
+                    "SELECT number, ring_music_mode, connecting_audio_id, unavailable_audio_id, voicemail_skip_greeting FROM ring_groups ORDER BY number;",
+                ).use { rs ->
+                    assertTrue(rs.next())
+                    assertEquals("600", rs.getString("number"))
+                    assertEquals("RINGBACK", rs.getString("ring_music_mode"))
+                    assertTrue(rs.getObject("connecting_audio_id") == null)
+                    assertTrue(rs.getObject("unavailable_audio_id") == null)
+                    assertEquals(1, rs.getInt("voicemail_skip_greeting"))
+
+                    assertTrue(rs.next())
+                    assertEquals("601", rs.getString("number"))
+                    assertEquals("MOH", rs.getString("ring_music_mode"))
+                    assertEquals(1, rs.getInt("voicemail_skip_greeting"))
+                }
+                val inrouteCols = mutableSetOf<String>()
+                stmt.executeQuery("PRAGMA table_info(inbound_routes);").use { rs ->
+                    while (rs.next()) inrouteCols.add(rs.getString("name").lowercase())
+                }
+                assertTrue("flow_json" in inrouteCols)
+            }
+        }
+
+        // 2. API flows
+        val cfg = testConfig(rateLimitMax = 100)
+        application {
+            configureSimplePbx(cfg, NoopAmiGateway())
+        }
+        val client = createClient {
+            install(ContentNegotiation) { json(testJson) }
+            install(HttpCookies)
+        }
+
+        assertEquals(
+            HttpStatusCode.Created,
+            client.post("/api/auth/setup") {
+                header("X-SimplePBX-CSRF", "1")
+                contentType(ContentType.Application.Json)
+                setBody(SetupRequest("admin", "StrongPass1!", "Admin", "en"))
+            }.status,
+        )
+
+        val ext1 = client.post("/api/extensions") {
+            header("X-SimplePBX-CSRF", "1")
+            contentType(ContentType.Application.Json)
+            setBody(ExtensionRequest(number = "100", name = "Alice", endpointType = "SIP"))
+        }.body<ExtensionDto>()
+        val ext2 = client.post("/api/extensions") {
+            header("X-SimplePBX-CSRF", "1")
+            contentType(ContentType.Application.Json)
+            setBody(ExtensionRequest(number = "101", name = "Bob", endpointType = "SIP"))
+        }.body<ExtensionDto>()
+        val tg = client.post("/api/time-groups") {
+            header("X-SimplePBX-CSRF", "1")
+            contentType(ContentType.Application.Json)
+            setBody(TimeGroupRequest("Office", listOf(TimeRuleDto("09:00", "17:00", "mon-fri"))))
+        }.body<TimeGroupDto>()
+        val moh = client.post("/api/moh-classes") {
+            header("X-SimplePBX-CSRF", "1")
+            contentType(ContentType.Application.Json)
+            setBody(MohClassRequest("jazz"))
+        }.body<MohClassDto>()
+        val mohUnused = client.post("/api/moh-classes") {
+            header("X-SimplePBX-CSRF", "1")
+            contentType(ContentType.Application.Json)
+            setBody(MohClassRequest("ambient"))
+        }.body<MohClassDto>()
+
+        // Seed ANNOUNCEMENT and MOH audio files directly to avoid requiring ffmpeg in unit test container
+        val (annAudioId, mohAudioId, flowAnnAudioId) = DatabaseFactory(cfg.dbFile).use { db ->
+            db.init()
+            db.tx {
+                val annId = AudioFilesTable.insert {
+                    it[name] = "Welcome"
+                    it[category] = "ANNOUNCEMENT"
+                    it[mohClass] = "default"
+                    it[storageKey] = "annkey1"
+                    it[originalFilename] = "welcome.wav"
+                    it[durationSeconds] = 3
+                    it[sizeBytes] = 1024
+                    it[createdAt] = "2026-01-01T00:00:00Z"
+                } get AudioFilesTable.id
+                val mohId = AudioFilesTable.insert {
+                    it[name] = "Track"
+                    it[category] = "MOH"
+                    it[mohClass] = "default"
+                    it[storageKey] = "mohkey1"
+                    it[originalFilename] = "track.wav"
+                    it[durationSeconds] = 30
+                    it[sizeBytes] = 4096
+                    it[createdAt] = "2026-01-01T00:00:00Z"
+                } get AudioFilesTable.id
+                val flowAnnId = AudioFilesTable.insert {
+                    it[name] = "FlowNotice"
+                    it[category] = "ANNOUNCEMENT"
+                    it[mohClass] = "default"
+                    it[storageKey] = "flowann1"
+                    it[originalFilename] = "notice.wav"
+                    it[durationSeconds] = 2
+                    it[sizeBytes] = 512
+                    it[createdAt] = "2026-01-01T00:00:00Z"
+                } get AudioFilesTable.id
+                Triple(annId, mohId, flowAnnId)
+            }
+        }
+
+        // Reject MOH audio in RingGroup connectingAudioId / unavailableAudioId and invalid ringMusicMode
+        assertEquals(
+            HttpStatusCode.BadRequest,
+            client.post("/api/ring-groups") {
+                header("X-SimplePBX-CSRF", "1")
+                contentType(ContentType.Application.Json)
+                setBody(RingGroupRequest(number = "610", name = "BadConn", memberExtensionIds = listOf(ext1.id), connectingAudioId = mohAudioId))
+            }.status,
+        )
+        assertEquals(
+            HttpStatusCode.BadRequest,
+            client.post("/api/ring-groups") {
+                header("X-SimplePBX-CSRF", "1")
+                contentType(ContentType.Application.Json)
+                setBody(RingGroupRequest(number = "610", name = "BadUnavail", memberExtensionIds = listOf(ext1.id), unavailableAudioId = mohAudioId))
+            }.status,
+        )
+        assertEquals(
+            HttpStatusCode.BadRequest,
+            client.post("/api/ring-groups") {
+                header("X-SimplePBX-CSRF", "1")
+                contentType(ContentType.Application.Json)
+                setBody(RingGroupRequest(number = "610", name = "BadMode", memberExtensionIds = listOf(ext1.id), ringMusicMode = "BOGUS"))
+            }.status,
+        )
+
+        // Create enhanced RingGroup
+        val rg = client.post("/api/ring-groups") {
+            header("X-SimplePBX-CSRF", "1")
+            contentType(ContentType.Application.Json)
+            setBody(
+                RingGroupRequest(
+                    number = "610",
+                    name = "EnhancedRG",
+                    memberExtensionIds = listOf(ext1.id),
+                    ringMusicMode = "MOH",
+                    mohClass = "default",
+                    connectingAudioId = annAudioId,
+                    unavailableAudioId = annAudioId,
+                    voicemailSkipGreeting = false,
+                ),
+            )
+        }.body<RingGroupDto>()
+        assertEquals("MOH", rg.ringMusicMode)
+        assertEquals(annAudioId, rg.connectingAudioId)
+        assertEquals(annAudioId, rg.unavailableAudioId)
+        assertFalse(rg.voicemailSkipGreeting)
+
+        // Audio referenced by RingGroup returns 409 on delete
+        assertEquals(
+            HttpStatusCode.Conflict,
+            client.delete("/api/audio/$annAudioId") { header("X-SimplePBX-CSRF", "1") }.status,
+        )
+
+        // CallFlow validation failures (400)
+        val pos = CallFlowPosition(0.0, 0.0)
+        // Missing START node
+        assertEquals(
+            HttpStatusCode.BadRequest,
+            client.post("/api/routes/inbound") {
+                header("X-SimplePBX-CSRF", "1")
+                contentType(ContentType.Application.Json)
+                setBody(
+                    InboundRouteRequest(
+                        name = "NoStart",
+                        flow = CallFlowDefinition(1, listOf(CallFlowNode("end1", CallFlowNodeType.END, "End", pos)), emptyList()),
+                    ),
+                )
+            }.status,
+        )
+        // Invalid handle on splitOfflineBranch = true RING_GROUP
+        assertEquals(
+            HttpStatusCode.BadRequest,
+            client.post("/api/routes/inbound") {
+                header("X-SimplePBX-CSRF", "1")
+                contentType(ContentType.Application.Json)
+                setBody(
+                    InboundRouteRequest(
+                        name = "BadHandle",
+                        flow = CallFlowDefinition(
+                            1,
+                            listOf(
+                                CallFlowNode("s", CallFlowNodeType.START, "Start", pos),
+                                CallFlowNode("r", CallFlowNodeType.RING_GROUP, "RG", pos, CallFlowNodeConfig(memberExtensionIds = listOf(ext1.id), splitOfflineBranch = true)),
+                                CallFlowNode("e", CallFlowNodeType.END, "End", pos),
+                            ),
+                            listOf(
+                                CallFlowEdge("e1", "s", "next", "r"),
+                                CallFlowEdge("e2", "r", "unavailable", "e"),
+                            ),
+                        ),
+                    ),
+                )
+            }.status,
+        )
+        // Unguarded cycle: TIME_CONDITION -> AVAILABILITY_CHECK -> TIME_CONDITION
+        assertEquals(
+            HttpStatusCode.BadRequest,
+            client.post("/api/routes/inbound") {
+                header("X-SimplePBX-CSRF", "1")
+                contentType(ContentType.Application.Json)
+                setBody(
+                    InboundRouteRequest(
+                        name = "Cycle",
+                        flow = CallFlowDefinition(
+                            1,
+                            listOf(
+                                CallFlowNode("s", CallFlowNodeType.START, "Start", pos),
+                                CallFlowNode("tc", CallFlowNodeType.TIME_CONDITION, "TC", pos, CallFlowNodeConfig(timeGroupId = tg.id)),
+                                CallFlowNode("av", CallFlowNodeType.AVAILABILITY_CHECK, "AV", pos, CallFlowNodeConfig(memberExtensionIds = listOf(ext1.id))),
+                            ),
+                            listOf(
+                                CallFlowEdge("e1", "s", "next", "tc"),
+                                CallFlowEdge("e2", "tc", "open", "av"),
+                                CallFlowEdge("e3", "av", "available", "tc"),
+                            ),
+                        ),
+                    ),
+                )
+            }.status,
+        )
+        // MOH audio in ANNOUNCEMENT node rejected (400)
+        assertEquals(
+            HttpStatusCode.BadRequest,
+            client.post("/api/routes/inbound") {
+                header("X-SimplePBX-CSRF", "1")
+                contentType(ContentType.Application.Json)
+                setBody(
+                    InboundRouteRequest(
+                        name = "MohAnn",
+                        flow = CallFlowDefinition(
+                            1,
+                            listOf(
+                                CallFlowNode("s", CallFlowNodeType.START, "Start", pos),
+                                CallFlowNode("a", CallFlowNodeType.ANNOUNCEMENT, "Ann", pos, CallFlowNodeConfig(audioId = mohAudioId)),
+                            ),
+                            listOf(CallFlowEdge("e1", "s", "next", "a")),
+                        ),
+                    ),
+                )
+            }.status,
+        )
+
+        // Valid CallFlow CRUD (destination omitted -> defaults to HANGUP)
+        val flow = CallFlowDefinition(
+            version = 1,
+            nodes = listOf(
+                CallFlowNode("s", CallFlowNodeType.START, "Start", pos),
+                CallFlowNode("tc", CallFlowNodeType.TIME_CONDITION, "Hours", pos, CallFlowNodeConfig(timeGroupId = tg.id)),
+                CallFlowNode("rg_ref", CallFlowNodeType.RING_GROUP, "RefRG", pos, CallFlowNodeConfig(ringGroupId = rg.id)),
+                CallFlowNode("ext_node", CallFlowNodeType.EXTENSION, "BobNode", pos, CallFlowNodeConfig(extensionId = ext2.id, ringMusicMode = "MOH", mohClass = moh.name)),
+                CallFlowNode("amb_node", CallFlowNodeType.EXTENSION, "AmbRingback", pos, CallFlowNodeConfig(extensionId = ext2.id, ringMusicMode = "RINGBACK", mohClass = mohUnused.name)),
+                CallFlowNode("ann_node", CallFlowNodeType.ANNOUNCEMENT, "Notice", pos, CallFlowNodeConfig(audioId = flowAnnAudioId)),
+                CallFlowNode("ivr", CallFlowNodeType.IVR_MENU, "Menu", pos, CallFlowNodeConfig(greetingAudioId = annAudioId, ivrBranches = listOf(CallFlowIvrBranch("*", "Star")))),
+                CallFlowNode("end", CallFlowNodeType.END, "Done", pos),
+            ),
+            edges = listOf(
+                CallFlowEdge("e1", "s", "next", "tc"),
+                CallFlowEdge("e2", "tc", "open", "ivr"),
+                CallFlowEdge("e3", "tc", "closed", "ann_node"),
+                CallFlowEdge("e4", "ann_node", "next", "ext_node"),
+                CallFlowEdge("e5", "ivr", "digit_star", "rg_ref"),
+                CallFlowEdge("e6", "ivr", "timeout", "amb_node"),
+                CallFlowEdge("e7", "rg_ref", "unavailable", "end"),
+            ),
+        )
+        val route = client.post("/api/routes/inbound") {
+            header("X-SimplePBX-CSRF", "1")
+            contentType(ContentType.Application.Json)
+            setBody("""{"name":"VisualFlow","flow":${testJson.encodeToString(CallFlowDefinition.serializer(), flow)}}""")
+        }.body<InboundRouteDto>()
+        assertEquals(DestinationType.HANGUP, route.destination.type)
+        assertEquals(flow, route.flow)
+
+        // ReferenceChecker 409 for CallFlow refs (audio, timeGroup, ringGroup, extension, mohClass with MOH)
+        assertEquals(HttpStatusCode.Conflict, client.delete("/api/audio/$flowAnnAudioId") { header("X-SimplePBX-CSRF", "1") }.status)
+        assertEquals(HttpStatusCode.Conflict, client.delete("/api/time-groups/${tg.id}") { header("X-SimplePBX-CSRF", "1") }.status)
+        assertEquals(HttpStatusCode.Conflict, client.delete("/api/ring-groups/${rg.id}") { header("X-SimplePBX-CSRF", "1") }.status)
+        assertEquals(HttpStatusCode.Conflict, client.delete("/api/extensions/${ext2.id}") { header("X-SimplePBX-CSRF", "1") }.status)
+        assertEquals(HttpStatusCode.Conflict, client.delete("/api/moh-classes/${moh.id}") { header("X-SimplePBX-CSRF", "1") }.status)
+        // MoH class referenced only with ringMusicMode == RINGBACK is NOT blocked
+        assertEquals(HttpStatusCode.OK, client.delete("/api/moh-classes/${mohUnused.id}") { header("X-SimplePBX-CSRF", "1") }.status)
+
+        // Backup restore rejects tampered flow_json with unguarded cycle (fail closed)
+        val backupArchive = client.post("/api/system/backup") { header("X-SimplePBX-CSRF", "1") }.bodyAsBytes()
+        val tamperedDb = tempDir.resolve("tampered-flow.db")
+        extractSingleFile(backupArchive, "simplepbx.db", tamperedDb)
+        DatabaseFactory(tamperedDb).use { tdb ->
+            tdb.init()
+            val badCycle = CallFlowDefinition(
+                1,
+                listOf(
+                    CallFlowNode("s", CallFlowNodeType.START, "Start", pos),
+                    CallFlowNode("tc", CallFlowNodeType.TIME_CONDITION, "TC", pos),
+                    CallFlowNode("av", CallFlowNodeType.AVAILABILITY_CHECK, "AV", pos, CallFlowNodeConfig(memberExtensionIds = listOf(ext1.id))),
+                ),
+                listOf(
+                    CallFlowEdge("e1", "s", "next", "tc"),
+                    CallFlowEdge("e2", "tc", "open", "av"),
+                    CallFlowEdge("e3", "av", "available", "tc"),
+                ),
+            )
+            tdb.tx {
+                InboundRoutesTable.update({ InboundRoutesTable.id eq route.id }) {
+                    it[flowJson] = testJson.encodeToString(CallFlowDefinition.serializer(), badCycle)
+                }
+            }
+        }
+        val tamperedArchive = createTarGz(mapOf("simplepbx.db" to Files.readAllBytes(tamperedDb)))
+        DatabaseFactory(cfg.dbFile).use { db ->
+            db.init()
+            val configApply = ConfigApplyService(cfg, db, NoopAmiGateway(), testJson)
+            val backupSvc = BackupService(cfg, db, configApply)
+            assertThrows<Exception> {
+                runBlocking { backupSvc.restoreBackup(tamperedArchive) }
+            }
+        }
+
+        // Update route to remove flow -> flow becomes null
+        val cleared = client.put("/api/routes/inbound/${route.id}") {
+            header("X-SimplePBX-CSRF", "1")
+            contentType(ContentType.Application.Json)
+            setBody(InboundRouteRequest(name = "VisualFlow", destination = Destination(DestinationType.HANGUP), flow = null))
+        }.body<InboundRouteDto>()
+        assertEquals(null, cleared.flow)
+
+        // Now flow audio, timeGroup, ringGroup, ext2, moh can be deleted
+        assertEquals(HttpStatusCode.OK, client.delete("/api/audio/$flowAnnAudioId") { header("X-SimplePBX-CSRF", "1") }.status)
+        assertEquals(HttpStatusCode.OK, client.delete("/api/time-groups/${tg.id}") { header("X-SimplePBX-CSRF", "1") }.status)
+        assertEquals(HttpStatusCode.OK, client.delete("/api/ring-groups/${rg.id}") { header("X-SimplePBX-CSRF", "1") }.status)
+        assertEquals(HttpStatusCode.OK, client.delete("/api/extensions/${ext2.id}") { header("X-SimplePBX-CSRF", "1") }.status)
+        assertEquals(HttpStatusCode.OK, client.delete("/api/moh-classes/${moh.id}") { header("X-SimplePBX-CSRF", "1") }.status)
     }
 
     private fun listTarEntries(gzipTarBytes: ByteArray): Set<String> {

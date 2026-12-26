@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { Plus, Pencil, Trash2, GitFork, ArrowUp, ArrowDown, X } from 'lucide-vue-next'
+import { Plus, Pencil, Trash2, GitFork, Workflow, ArrowUp, ArrowDown, X } from 'lucide-vue-next'
 import { pbxApi } from '@/api/pbx'
 import { useLiveStore } from '@/stores/live'
 import { usePbxStore } from '@/stores/pbx'
@@ -21,6 +22,7 @@ import type {
 } from '@/types/pbx'
 
 const { t } = useI18n()
+const router = useRouter()
 const live = useLiveStore()
 const pbx = usePbxStore()
 const toast = useToastStore()
@@ -42,6 +44,7 @@ const inboundForm = reactive<InboundRouteInput>({
   cidPrefix: '',
   priority: 10,
   destination: defaultDestination('EXTENSION'),
+  flow: null,
   enabled: true,
 })
 
@@ -95,12 +98,17 @@ function openInboundCreate(): void {
     cidPrefix: '',
     priority: 10,
     destination: defaultDestination('EXTENSION'),
+    flow: null,
     enabled: true,
   })
   inboundDrawer.value = true
 }
 
 function openInboundEdit(route: InboundRoute): void {
+  if (route.flow && route.flow.nodes?.length) {
+    void router.push({ name: 'inbound-flow-edit', params: { id: route.id } })
+    return
+  }
   editingInboundId.value = route.id
   Object.assign(inboundForm, {
     name: route.name,
@@ -110,6 +118,7 @@ function openInboundEdit(route: InboundRoute): void {
     cidPrefix: route.cidPrefix,
     priority: route.priority,
     destination: { ...route.destination },
+    flow: null,
     enabled: route.enabled,
   })
   inboundDrawer.value = true
@@ -272,13 +281,28 @@ onMounted(() => {
         <h1 class="text-2xl font-semibold tracking-tight text-ink">{{ t('routing.title') }}</h1>
         <p class="mt-1 text-sm text-ink-muted">{{ t('routing.subtitle') }}</p>
       </div>
+      <div v-if="tab === 'inbound'" class="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          class="pbx-btn pbx-btn-secondary h-9"
+          @click="openInboundCreate()"
+        >
+          <Plus class="h-4 w-4" />
+          {{ t('routing.inbound.simpleRoute') }}
+        </button>
+        <router-link :to="{ name: 'inbound-flow-create' }" class="pbx-btn pbx-btn-primary h-9">
+          <Workflow class="h-4 w-4" />
+          {{ t('routing.inbound.flowCreator') }}
+        </router-link>
+      </div>
       <button
+        v-else
         type="button"
         class="pbx-btn pbx-btn-primary h-9"
-        @click="tab === 'inbound' ? openInboundCreate() : openOutboundCreate()"
+        @click="openOutboundCreate()"
       >
         <Plus class="h-4 w-4" />
-        {{ tab === 'inbound' ? t('routing.inbound.create') : t('routing.outbound.create') }}
+        {{ t('routing.outbound.create') }}
       </button>
     </header>
 
@@ -309,10 +333,16 @@ onMounted(() => {
         :description="t('routing.inbound.emptyBody')"
       >
         <template #action>
-          <button type="button" class="pbx-btn pbx-btn-primary" @click="openInboundCreate">
-            <Plus class="h-4 w-4" />
-            {{ t('routing.inbound.create') }}
-          </button>
+          <div class="flex flex-wrap items-center justify-center gap-2">
+            <button type="button" class="pbx-btn pbx-btn-secondary" @click="openInboundCreate">
+              <Plus class="h-4 w-4" />
+              {{ t('routing.inbound.simpleRoute') }}
+            </button>
+            <router-link :to="{ name: 'inbound-flow-create' }" class="pbx-btn pbx-btn-primary">
+              <Workflow class="h-4 w-4" />
+              {{ t('routing.inbound.flowCreator') }}
+            </router-link>
+          </div>
         </template>
       </EmptyState>
       <section v-else class="pbx-card overflow-hidden">
@@ -334,9 +364,25 @@ onMounted(() => {
                 <td class="font-medium text-ink">{{ route.name }}</td>
                 <td class="font-mono text-xs tabular-nums">{{ route.didPattern || '—' }}</td>
                 <td class="text-xs text-ink-muted">{{ trunkName(route.trunkId) }}</td>
-                <td class="text-xs text-ink">{{ destinationLabel(route) }}</td>
+                <td class="text-xs text-ink">
+                  <StatusBadge
+                    v-if="route.flow && route.flow.nodes?.length"
+                    :label="t('routing.inbound.flowBadge', { count: route.flow.nodes.length })"
+                    tone="emerald"
+                    mono
+                  />
+                  <span v-else>{{ destinationLabel(route) }}</span>
+                </td>
                 <td class="text-right">
                   <div class="inline-flex items-center gap-1">
+                    <router-link
+                      :to="{ name: 'inbound-flow-edit', params: { id: route.id } }"
+                      class="pbx-btn pbx-btn-ghost h-8 w-8 p-0"
+                      :title="t('routing.inbound.openFlowEditor')"
+                      :aria-label="t('routing.inbound.openFlowEditor')"
+                    >
+                      <Workflow class="h-3.5 w-3.5" />
+                    </router-link>
                     <button type="button" class="pbx-btn pbx-btn-ghost h-8 w-8 p-0" :aria-label="t('common.edit')" @click="openInboundEdit(route)">
                       <Pencil class="h-3.5 w-3.5" />
                     </button>

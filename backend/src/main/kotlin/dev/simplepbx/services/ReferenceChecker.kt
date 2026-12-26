@@ -12,6 +12,8 @@ import dev.simplepbx.db.QueuesTable
 import dev.simplepbx.db.RingGroupsTable
 import dev.simplepbx.db.TimeConditionsTable
 import dev.simplepbx.domain.ApiException
+import dev.simplepbx.domain.CallFlowDefinition
+import dev.simplepbx.domain.CallFlowNodeType
 import dev.simplepbx.domain.Destination
 import dev.simplepbx.domain.DestinationType
 import dev.simplepbx.domain.ReferenceItem
@@ -53,7 +55,64 @@ class ReferenceChecker(private val json: Json) {
             check(row[ExtensionsTable.cfNoAnswerJson], "extension", id, name, "cfNoAnswer")
         }
         InboundRoutesTable.selectAll().forEach { row ->
-            check(row[InboundRoutesTable.destinationJson], "inboundRoute", row[InboundRoutesTable.id], row[InboundRoutesTable.name], "destination")
+            val routeId = row[InboundRoutesTable.id]
+            val routeName = row[InboundRoutesTable.name]
+            check(row[InboundRoutesTable.destinationJson], "inboundRoute", routeId, routeName, "destination")
+            val flow = decodeFlow(row[InboundRoutesTable.flowJson]) ?: return@forEach
+            flow.nodes.forEach { node ->
+                val label = node.label.ifBlank { node.id }
+                val cfg = node.config
+                when (targetType) {
+                    DestinationType.RING_GROUP -> {
+                        if ((node.type == CallFlowNodeType.RING_GROUP || node.type == CallFlowNodeType.AVAILABILITY_CHECK) &&
+                            cfg.ringGroupId == targetId
+                        ) {
+                            refs.add(ReferenceItem("inboundRoute", routeId, routeName, "flow:$label.ringGroupId"))
+                        }
+                    }
+                    DestinationType.QUEUE -> {
+                        if (node.type == CallFlowNodeType.QUEUE && cfg.queueId == targetId) {
+                            refs.add(ReferenceItem("inboundRoute", routeId, routeName, "flow:$label.queueId"))
+                        }
+                    }
+                    DestinationType.CONFERENCE -> {
+                        if (node.type == CallFlowNodeType.CONFERENCE && cfg.conferenceId == targetId) {
+                            refs.add(ReferenceItem("inboundRoute", routeId, routeName, "flow:$label.conferenceId"))
+                        }
+                    }
+                    DestinationType.EXTENSION -> {
+                        if (node.type == CallFlowNodeType.EXTENSION && cfg.extensionId == targetId) {
+                            refs.add(ReferenceItem("inboundRoute", routeId, routeName, "flow:$label.extensionId"))
+                        }
+                    }
+                    DestinationType.VOICEMAIL -> {
+                        if (node.type == CallFlowNodeType.VOICEMAIL && cfg.extensionId == targetId) {
+                            refs.add(ReferenceItem("inboundRoute", routeId, routeName, "flow:$label.extensionId"))
+                        }
+                    }
+                    DestinationType.ANNOUNCEMENT -> {
+                        if (node.type == CallFlowNodeType.ANNOUNCEMENT && cfg.audioId == targetId) {
+                            refs.add(ReferenceItem("inboundRoute", routeId, routeName, "flow:$label.audioId"))
+                        }
+                        if (node.type == CallFlowNodeType.RING_GROUP && cfg.connectingAudioId == targetId) {
+                            refs.add(ReferenceItem("inboundRoute", routeId, routeName, "flow:$label.connectingAudioId"))
+                        }
+                        if (node.type == CallFlowNodeType.RING_GROUP && cfg.unavailableAudioId == targetId) {
+                            refs.add(ReferenceItem("inboundRoute", routeId, routeName, "flow:$label.unavailableAudioId"))
+                        }
+                        if (node.type == CallFlowNodeType.IVR_MENU && cfg.greetingAudioId == targetId) {
+                            refs.add(ReferenceItem("inboundRoute", routeId, routeName, "flow:$label.greetingAudioId"))
+                        }
+                        if (node.type == CallFlowNodeType.IVR_MENU && cfg.invalidAudioId == targetId) {
+                            refs.add(ReferenceItem("inboundRoute", routeId, routeName, "flow:$label.invalidAudioId"))
+                        }
+                        if (node.type == CallFlowNodeType.IVR_MENU && cfg.timeoutAudioId == targetId) {
+                            refs.add(ReferenceItem("inboundRoute", routeId, routeName, "flow:$label.timeoutAudioId"))
+                        }
+                    }
+                    else -> Unit
+                }
+            }
         }
         RingGroupsTable.selectAll().forEach { row ->
             check(row[RingGroupsTable.failoverDestJson], "ringGroup", row[RingGroupsTable.id], row[RingGroupsTable.name], "failoverDest")
@@ -96,6 +155,19 @@ class ReferenceChecker(private val json: Json) {
             val qId = row[QueueMembersTable.queueId]
             refs.add(ReferenceItem("queue", qId, queueNames[qId] ?: "Queue #$qId", "members"))
         }
+        InboundRoutesTable.selectAll().forEach { row ->
+            val routeId = row[InboundRoutesTable.id]
+            val routeName = row[InboundRoutesTable.name]
+            val flow = decodeFlow(row[InboundRoutesTable.flowJson]) ?: return@forEach
+            flow.nodes.forEach { node ->
+                if ((node.type == CallFlowNodeType.RING_GROUP || node.type == CallFlowNodeType.AVAILABILITY_CHECK) &&
+                    extId in node.config.memberExtensionIds
+                ) {
+                    val label = node.label.ifBlank { node.id }
+                    refs.add(ReferenceItem("inboundRoute", routeId, routeName, "flow:$label.memberExtensionIds"))
+                }
+            }
+        }
         return refs
     }
 
@@ -113,14 +185,33 @@ class ReferenceChecker(private val json: Json) {
         return refs
     }
 
-    fun referencesToTimeGroup(groupId: Int): List<ReferenceItem> =
-        TimeConditionsTable.selectAll().where { TimeConditionsTable.timeGroupId eq groupId }.map { row ->
+    fun referencesToTimeGroup(groupId: Int): List<ReferenceItem> {
+        val refs = TimeConditionsTable.selectAll().where { TimeConditionsTable.timeGroupId eq groupId }.map { row ->
             ReferenceItem("timeCondition", row[TimeConditionsTable.id], row[TimeConditionsTable.name], "timeGroupId")
+        }.toMutableList()
+        InboundRoutesTable.selectAll().forEach { row ->
+            val routeId = row[InboundRoutesTable.id]
+            val routeName = row[InboundRoutesTable.name]
+            val flow = decodeFlow(row[InboundRoutesTable.flowJson]) ?: return@forEach
+            flow.nodes.forEach { node ->
+                if (node.type == CallFlowNodeType.TIME_CONDITION && node.config.timeGroupId == groupId) {
+                    val label = node.label.ifBlank { node.id }
+                    refs.add(ReferenceItem("inboundRoute", routeId, routeName, "flow:$label.timeGroupId"))
+                }
+            }
         }
+        return refs
+    }
 
     fun referencesToAudio(audioId: Int): List<ReferenceItem> {
         val refs = mutableListOf<ReferenceItem>()
         refs.addAll(referencesToDestination(DestinationType.ANNOUNCEMENT, audioId))
+        RingGroupsTable.selectAll().forEach { row ->
+            val id = row[RingGroupsTable.id]
+            val name = row[RingGroupsTable.name]
+            if (row[RingGroupsTable.connectingAudioId] == audioId) refs.add(ReferenceItem("ringGroup", id, name, "connectingAudioId"))
+            if (row[RingGroupsTable.unavailableAudioId] == audioId) refs.add(ReferenceItem("ringGroup", id, name, "unavailableAudioId"))
+        }
         IvrMenusTable.selectAll().forEach { row ->
             val id = row[IvrMenusTable.id]
             val name = row[IvrMenusTable.name]
@@ -142,7 +233,26 @@ class ReferenceChecker(private val json: Json) {
         AudioFilesTable.selectAll().where { AudioFilesTable.mohClass eq mohName }.forEach { row ->
             refs.add(ReferenceItem("audioFile", row[AudioFilesTable.id], row[AudioFilesTable.name], "mohClass"))
         }
+        InboundRoutesTable.selectAll().forEach { row ->
+            val routeId = row[InboundRoutesTable.id]
+            val routeName = row[InboundRoutesTable.name]
+            val flow = decodeFlow(row[InboundRoutesTable.flowJson]) ?: return@forEach
+            flow.nodes.forEach { node ->
+                if ((node.type == CallFlowNodeType.RING_GROUP || node.type == CallFlowNodeType.EXTENSION) &&
+                    node.config.ringMusicMode == "MOH" &&
+                    node.config.mohClass.ifBlank { "default" } == mohName
+                ) {
+                    val label = node.label.ifBlank { node.id }
+                    refs.add(ReferenceItem("inboundRoute", routeId, routeName, "flow:$label.mohClass"))
+                }
+            }
+        }
         return refs
+    }
+
+    private fun decodeFlow(flowJson: String?): CallFlowDefinition? {
+        if (flowJson.isNullOrBlank()) return null
+        return runCatching { json.decodeFromString<CallFlowDefinition>(flowJson) }.getOrNull()
     }
 }
 

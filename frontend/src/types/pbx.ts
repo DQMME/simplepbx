@@ -376,6 +376,81 @@ export interface TrunkTestResponse {
   steps: TrunkTestStep[]
 }
 
+export type CallFlowNodeType =
+  | 'START'
+  | 'TIME_CONDITION'
+  | 'AVAILABILITY_CHECK'
+  | 'IVR_MENU'
+  | 'RING_GROUP'
+  | 'EXTENSION'
+  | 'QUEUE'
+  | 'ANNOUNCEMENT'
+  | 'VOICEMAIL'
+  | 'CONFERENCE'
+  | 'EXTERNAL'
+  | 'END'
+
+export interface CallFlowPosition {
+  x: number
+  y: number
+}
+
+export interface CallFlowIvrBranch {
+  digit: string
+  label: string
+}
+
+export interface CallFlowNodeConfig {
+  ringGroupId?: number | null
+  memberExtensionIds?: number[]
+  strategy?: RingStrategy | string
+  ringTimeout?: number
+  cidPrefix?: string
+  ringMusicMode?: RingMusicMode | string
+  mohClass?: string
+  connectingAudioId?: number | null
+  unavailableAudioId?: number | null
+  splitOfflineBranch?: boolean
+  audioId?: number | null
+  greetingAudioId?: number | null
+  invalidAudioId?: number | null
+  timeoutAudioId?: number | null
+  timeoutSeconds?: number
+  maxRetries?: number
+  directDialExtensions?: boolean
+  ivrBranches?: CallFlowIvrBranch[]
+  timeGroupId?: number | null
+  useHolidays?: boolean
+  manualOverride?: TimeOverrideMode | string
+  extensionId?: number | null
+  voicemailGreeting?: 'SKIP' | 'UNAVAILABLE' | 'BUSY' | string
+  queueId?: number | null
+  conferenceId?: number | null
+  externalNumber?: string
+  endAction?: 'HANGUP' | 'BUSY' | string
+}
+
+export interface CallFlowNode {
+  id: string
+  type: CallFlowNodeType
+  label: string
+  position: CallFlowPosition
+  config: CallFlowNodeConfig
+}
+
+export interface CallFlowEdge {
+  id: string
+  source: string
+  sourceHandle: string
+  target: string
+}
+
+export interface CallFlowDefinition {
+  version: number
+  nodes: CallFlowNode[]
+  edges: CallFlowEdge[]
+}
+
 export interface InboundRoute {
   id: number
   name: string
@@ -385,6 +460,7 @@ export interface InboundRoute {
   cidPrefix: string
   priority: number
   destination: Destination
+  flow?: CallFlowDefinition | null
   enabled: boolean
 }
 
@@ -405,6 +481,7 @@ export interface OutboundRoute {
 export interface OutboundRouteInput extends Omit<OutboundRoute, 'id'> {}
 
 export type RingStrategy = 'RING_ALL' | 'HUNT' | 'MEMORY_HUNT' | 'RANDOM'
+export type RingMusicMode = 'RINGBACK' | 'MOH'
 
 export interface RingGroup {
   id: number
@@ -414,7 +491,11 @@ export interface RingGroup {
   memberExtensionIds: number[]
   ringTimeout: number
   cidPrefix: string
+  ringMusicMode: RingMusicMode
   mohClass: string
+  connectingAudioId: number | null
+  unavailableAudioId: number | null
+  voicemailSkipGreeting: boolean
   failoverDest: Destination
   enabled: boolean
 }

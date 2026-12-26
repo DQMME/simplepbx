@@ -198,6 +198,36 @@ class DatabaseFactory(val dbFile: Path) : Closeable {
                     }
                 }
             }
+
+            val ringGroupColumns = readTableColumns(conn, "ring_groups")
+            if (ringGroupColumns.isNotEmpty()) {
+                if ("ring_music_mode" !in ringGroupColumns) {
+                    conn.createStatement().use { stmt ->
+                        stmt.execute("ALTER TABLE ring_groups ADD COLUMN ring_music_mode VARCHAR(16) NOT NULL DEFAULT 'RINGBACK';")
+                        stmt.execute("UPDATE ring_groups SET ring_music_mode = 'MOH' WHERE moh_class <> '' AND moh_class <> 'default';")
+                    }
+                    logger.info("Migrated ring_groups: added ring_music_mode column")
+                }
+                val ringGroupMigrations = listOf(
+                    "connecting_audio_id" to "ALTER TABLE ring_groups ADD COLUMN connecting_audio_id INTEGER REFERENCES audio_files(id) ON DELETE RESTRICT;",
+                    "unavailable_audio_id" to "ALTER TABLE ring_groups ADD COLUMN unavailable_audio_id INTEGER REFERENCES audio_files(id) ON DELETE RESTRICT;",
+                    "voicemail_skip_greeting" to "ALTER TABLE ring_groups ADD COLUMN voicemail_skip_greeting INTEGER NOT NULL DEFAULT 1;",
+                )
+                for ((column, sql) in ringGroupMigrations) {
+                    if (column !in ringGroupColumns) {
+                        conn.createStatement().use { stmt -> stmt.execute(sql) }
+                        logger.info("Migrated ring_groups: added {} column", column)
+                    }
+                }
+            }
+
+            val inboundRouteColumns = readTableColumns(conn, "inbound_routes")
+            if (inboundRouteColumns.isNotEmpty() && "flow_json" !in inboundRouteColumns) {
+                conn.createStatement().use { stmt ->
+                    stmt.execute("ALTER TABLE inbound_routes ADD COLUMN flow_json TEXT;")
+                }
+                logger.info("Migrated inbound_routes: added flow_json column")
+            }
         }
 
         private fun readTableColumns(conn: java.sql.Connection, table: String): Set<String> =

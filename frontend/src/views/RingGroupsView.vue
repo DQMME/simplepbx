@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Plus, Pencil, Trash2, Radio, ArrowLeft, ArrowRight, X } from 'lucide-vue-next'
 import { pbxApi } from '@/api/pbx'
@@ -9,6 +9,7 @@ import { useToastStore } from '@/stores/toast'
 import { useConfirm } from '@/composables/useConfirm'
 import SlideOver from '@/components/common/SlideOver.vue'
 import DestinationPicker from '@/components/common/DestinationPicker.vue'
+import AudioPlayer from '@/components/common/AudioPlayer.vue'
 import StatusBadge from '@/components/common/StatusBadge.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import { defaultDestination, formatDestinationSummary, normalizeDestination } from '@/utils/destination'
@@ -34,10 +35,22 @@ const form = reactive<RingGroupInput>({
   memberExtensionIds: [],
   ringTimeout: 30,
   cidPrefix: '',
+  ringMusicMode: 'RINGBACK',
   mohClass: 'default',
+  connectingAudioId: null,
+  unavailableAudioId: null,
+  voicemailSkipGreeting: true,
   failoverDest: defaultDestination('HANGUP'),
   enabled: true,
 })
+
+const announcementOptions = computed(() =>
+  pbx.audioFiles.filter((a) => a.category === 'ANNOUNCEMENT'),
+)
+
+function groupAudioCount(group: RingGroup): number {
+  return (group.connectingAudioId != null ? 1 : 0) + (group.unavailableAudioId != null ? 1 : 0)
+}
 
 function extNumberById(id: number): string {
   return pbx.extensions.find((e) => e.id === id)?.number ?? `#${id}`
@@ -67,7 +80,11 @@ function openCreate(): void {
     memberExtensionIds: [],
     ringTimeout: 30,
     cidPrefix: '',
+    ringMusicMode: 'RINGBACK',
     mohClass: 'default',
+    connectingAudioId: null,
+    unavailableAudioId: null,
+    voicemailSkipGreeting: true,
     failoverDest: defaultDestination('HANGUP'),
     enabled: true,
   })
@@ -84,7 +101,11 @@ function openEdit(group: RingGroup): void {
     memberExtensionIds: [...group.memberExtensionIds],
     ringTimeout: group.ringTimeout,
     cidPrefix: group.cidPrefix,
+    ringMusicMode: group.ringMusicMode || 'RINGBACK',
     mohClass: group.mohClass || 'default',
+    connectingAudioId: group.connectingAudioId ?? null,
+    unavailableAudioId: group.unavailableAudioId ?? null,
+    voicemailSkipGreeting: group.voicemailSkipGreeting ?? true,
     failoverDest: { ...group.failoverDest },
     enabled: group.enabled,
   })
@@ -126,7 +147,11 @@ async function saveGroup(): Promise<void> {
     number: form.number.trim(),
     name: form.name.trim(),
     cidPrefix: form.cidPrefix.trim(),
+    ringMusicMode: form.ringMusicMode === 'MOH' ? 'MOH' : 'RINGBACK',
     mohClass: form.mohClass.trim() || 'default',
+    connectingAudioId: form.connectingAudioId ?? null,
+    unavailableAudioId: form.unavailableAudioId ?? null,
+    voicemailSkipGreeting: form.voicemailSkipGreeting,
     failoverDest: normalizeDestination(form.failoverDest),
   }
   try {
@@ -210,7 +235,17 @@ onMounted(() => {
           <tbody>
             <tr v-for="group in groups" :key="group.id" :class="group.enabled ? '' : 'opacity-60'">
               <td class="font-mono text-sm font-semibold text-ink tabular-nums">{{ group.number }}</td>
-              <td class="font-medium text-ink">{{ group.name }}</td>
+              <td>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="font-medium text-ink">{{ group.name }}</span>
+                  <StatusBadge v-if="group.ringMusicMode === 'MOH'" :label="t('ringGroups.badges.moh')" tone="emerald" />
+                  <StatusBadge
+                    v-if="groupAudioCount(group) > 0"
+                    :label="t('ringGroups.badges.audioCount', groupAudioCount(group))"
+                    tone="zinc"
+                  />
+                </div>
+              </td>
               <td class="text-xs text-ink-muted">{{ t(`ringGroups.strategies.${group.strategy}`) }}</td>
               <td>
                 <div class="flex flex-wrap gap-1">
@@ -303,20 +338,77 @@ onMounted(() => {
             <input v-model="form.cidPrefix" type="text" class="pbx-input" />
           </div>
           <div>
-            <label class="pbx-label">{{ t('ringGroups.fields.mohClass') }}</label>
-            <select v-model="form.mohClass" class="pbx-input">
-              <option value="default">default</option>
-              <option
-                v-for="moh in pbx.mohClasses.filter((m) => m.name !== 'default')"
-                :key="moh.id"
-                :value="moh.name"
-              >
-                {{ moh.name }}
-              </option>
+            <label class="pbx-label">{{ t('ringGroups.fields.ringMusicMode') }}</label>
+            <select v-model="form.ringMusicMode" class="pbx-input">
+              <option value="RINGBACK">{{ t('ringGroups.fields.ringMusicModes.RINGBACK') }}</option>
+              <option value="MOH">{{ t('ringGroups.fields.ringMusicModes.MOH') }}</option>
             </select>
           </div>
         </div>
+        <div v-if="form.ringMusicMode === 'MOH'">
+          <label class="pbx-label">{{ t('ringGroups.fields.mohClass') }}</label>
+          <select v-model="form.mohClass" class="pbx-input">
+            <option value="default">default</option>
+            <option
+              v-for="moh in pbx.mohClasses.filter((m) => m.name !== 'default')"
+              :key="moh.id"
+              :value="moh.name"
+            >
+              {{ moh.name }}
+            </option>
+          </select>
+        </div>
+        <div class="space-y-2">
+          <label class="pbx-label">{{ t('ringGroups.fields.connectingAudio') }}</label>
+          <div class="flex flex-wrap items-center gap-3">
+            <select v-model="form.connectingAudioId" class="pbx-input flex-1">
+              <option :value="null">{{ t('ringGroups.fields.noAudio') }}</option>
+              <option v-for="audio in announcementOptions" :key="audio.id" :value="audio.id">
+                {{ audio.name }}
+              </option>
+            </select>
+            <AudioPlayer
+              v-if="form.connectingAudioId != null"
+              :src="pbxApi.audioStreamUrl(form.connectingAudioId)"
+            />
+          </div>
+          <p class="pbx-hint">{{ t('ringGroups.fields.connectingAudioHint') }}</p>
+        </div>
+        <div class="space-y-2">
+          <label class="pbx-label">{{ t('ringGroups.fields.unavailableAudio') }}</label>
+          <div class="flex flex-wrap items-center gap-3">
+            <select v-model="form.unavailableAudioId" class="pbx-input flex-1">
+              <option :value="null">{{ t('ringGroups.fields.noAudio') }}</option>
+              <option v-for="audio in announcementOptions" :key="audio.id" :value="audio.id">
+                {{ audio.name }}
+              </option>
+            </select>
+            <AudioPlayer
+              v-if="form.unavailableAudioId != null"
+              :src="pbxApi.audioStreamUrl(form.unavailableAudioId)"
+            />
+          </div>
+          <p class="pbx-hint">{{ t('ringGroups.fields.unavailableAudioHint') }}</p>
+        </div>
         <DestinationPicker v-model="form.failoverDest" :label="t('ringGroups.fields.failover')" />
+        <div
+          v-if="form.unavailableAudioId != null && form.failoverDest.type === 'VOICEMAIL'"
+          class="rounded-lg border border-line bg-canvas p-3"
+        >
+          <label class="flex items-start gap-2.5 text-sm text-ink">
+            <input
+              v-model="form.voicemailSkipGreeting"
+              type="checkbox"
+              class="mt-0.5 h-4 w-4 accent-emerald-600"
+            />
+            <span>
+              <span class="block font-medium">{{ t('ringGroups.fields.voicemailSkipGreeting') }}</span>
+              <span class="mt-0.5 block text-xs text-ink-subtle">
+                {{ t('ringGroups.fields.voicemailSkipGreetingHint') }}
+              </span>
+            </span>
+          </label>
+        </div>
         <label class="flex items-center gap-2 text-sm text-ink">
           <input v-model="form.enabled" type="checkbox" class="h-4 w-4 accent-emerald-600" />
           {{ t('common.enabled') }}

@@ -1,6 +1,10 @@
 package dev.simplepbx.asterisk
 
 import dev.simplepbx.domain.AudioFileDto
+import dev.simplepbx.domain.CallFlowNode
+import dev.simplepbx.domain.CallFlowNodeConfig
+import dev.simplepbx.domain.CallFlowNodeType
+import dev.simplepbx.domain.CallFlowValidator
 import dev.simplepbx.domain.ConferenceDto
 import dev.simplepbx.domain.Destination
 import dev.simplepbx.domain.DestinationType
@@ -39,6 +43,7 @@ data class PbxSnapshot(
 
 object AsteriskConfigCompiler {
     private const val MAX_FWD_DEPTH = 5
+    private const val MAX_FLOW_STEPS = 40
 
     fun compile(snapshot: PbxSnapshot): List<GeneratedFileDto> {
         val lookup = SnapshotLookup(snapshot)
@@ -775,9 +780,17 @@ object AsteriskConfigCompiler {
                 val safePrefix = AsteriskSanitizer.escapeDialplanString(route.cidPrefix)
                 appendLine(" same => n,Set(CALLERID(name)=$safePrefix\${CALLERID(name)})")
             }
-            appendLine(" same => n,${lookup.compileDestination(route.destination)}")
+            if (route.flow != null) {
+                appendLine(" same => n,Set(__FLOW_STEPS=0)")
+                appendLine(" same => n,Goto(flow-inroute-${route.id},s,1)")
+            } else {
+                appendLine(" same => n,${lookup.compileDestination(route.destination)}")
+            }
             appendLine(" same => n,Hangup()")
             appendLine()
+            if (route.flow != null) {
+                appendCallFlow(route, snapshot, lookup)
+            }
         }
 
         // Outbound routes using ordered include contexts for deterministic priority
@@ -831,14 +844,14 @@ object AsteriskConfigCompiler {
 
         // Ring groups (BUG-03 `|` delimiter, BUG-06 PICKUPMARK, BUG-23 reset DIALSTATUS & empty members & NO_VM)
         snapshot.ringGroups.sortedBy { it.id }.filter { it.enabled }.forEach { rg ->
-            val members = rg.memberExtensionIds.mapNotNull { lookup.extById[it] }.filter { it.enabled }
+            val activeMembers = rg.memberExtensionIds
+                .mapNotNull { lookup.extById[it] }
+                .filter { it.enabled && !it.dndEnabled }
             val safeName = AsteriskSanitizer.escapeDialplanString(rg.name)
-            val dialOpts = buildString {
-                append("t")
-                if (rg.mohClass.isNotBlank() && rg.mohClass != "default") {
-                    append("m(${rg.mohClass})")
-                }
-            }
+            val connectingAudio = rg.connectingAudioId
+                ?.let { lookup.audioById[it]?.takeIf { a -> a.category == "ANNOUNCEMENT" }?.storageKey }
+            val unavailableAudio = rg.unavailableAudioId
+                ?.let { lookup.audioById[it]?.takeIf { a -> a.category == "ANNOUNCEMENT" }?.storageKey }
             appendLine("[ringgroup-${rg.id}]")
             appendLine("exten => s,1,NoOp(Ring Group ${rg.number}: $safeName)")
             appendLine(" same => n,Set(DIALSTATUS=)")
@@ -848,63 +861,43 @@ object AsteriskConfigCompiler {
                 val safePrefix = AsteriskSanitizer.escapeDialplanString(rg.cidPrefix)
                 appendLine(" same => n,Set(CALLERID(name)=$safePrefix\${CALLERID(name)})")
             }
-            if (members.isNotEmpty()) {
-                when (rg.strategy) {
-                    "RING_ALL" -> {
-                        val dialTargets = members.joinToString("&") { ext ->
-                            if (ext.endpointType == "BOTH") "PJSIP/${ext.number}&PJSIP/${ext.number}-webrtc"
-                            else "PJSIP/${ext.number}"
-                        }
-                        appendLine(" same => n,Set(_PICKUPMARK=${rg.number})")
-                        appendLine(" same => n,Dial($dialTargets,${rg.ringTimeout},$dialOpts)")
-                    }
-                    "HUNT" -> {
-                        val perMember = (rg.ringTimeout / members.size).coerceAtLeast(5)
-                        members.forEach { ext ->
-                            val target = if (ext.endpointType == "BOTH") "PJSIP/${ext.number}&PJSIP/${ext.number}-webrtc"
-                            else "PJSIP/${ext.number}"
-                            appendLine(" same => n,Set(_PICKUPMARK=${ext.number})")
-                            appendLine(" same => n,Dial($target,$perMember,$dialOpts)")
-                            appendLine(" same => n,GotoIf($[\"\${DIALSTATUS}\"=\"ANSWER\"]?done)")
-                        }
-                    }
-                    "MEMORY_HUNT" -> {
-                        val perMember = (rg.ringTimeout / members.size).coerceAtLeast(5)
-                        val count = members.size
-                        appendLine(" same => n,Set(RG_IDX=\${IF(\${DB_EXISTS(RGMEM/${rg.id})}?\${DB(RGMEM/${rg.id})}:0)})")
-                        appendLine(" same => n,Set(RG_NEXT=\$[(\${RG_IDX} + 1) % $count])")
-                        appendLine(" same => n,Set(DB(RGMEM/${rg.id})=\${RG_NEXT})")
-                        appendLine(" same => n,Set(RG_LIST=${members.joinToString("|") { it.number }})")
-                        appendLine(" same => n,Set(RG_TRY=0)")
-                        appendLine(" same => n(loop),GotoIf($[\${RG_TRY} >= $count]?done)")
-                        appendLine(" same => n,Set(RG_POS=\$[((\${RG_IDX} + \${RG_TRY}) % $count) + 1])")
-                        appendLine(" same => n,Set(RG_NUM=\${CUT(RG_LIST,|,\${RG_POS})})")
-                        appendLine(" same => n,Set(_PICKUPMARK=\${RG_NUM})")
-                        appendLine(" same => n,Dial(Local/\${RG_NUM}@from-internal-extensions/n,$perMember,$dialOpts)")
-                        appendLine(" same => n,GotoIf($[\"\${DIALSTATUS}\"=\"ANSWER\"]?done)")
-                        appendLine(" same => n,Set(RG_TRY=\$[\${RG_TRY} + 1])")
-                        appendLine(" same => n,Goto(loop)")
-                    }
-                    "RANDOM" -> {
-                        val perMember = (rg.ringTimeout / members.size).coerceAtLeast(5)
-                        val count = members.size
-                        appendLine(" same => n,Set(RG_IDX=\${RAND(0,${count - 1})})")
-                        appendLine(" same => n,Set(RG_LIST=${members.joinToString("|") { it.number }})")
-                        appendLine(" same => n,Set(RG_TRY=0)")
-                        appendLine(" same => n(loop),GotoIf($[\${RG_TRY} >= $count]?done)")
-                        appendLine(" same => n,Set(RG_POS=\$[((\${RG_IDX} + \${RG_TRY}) % $count) + 1])")
-                        appendLine(" same => n,Set(RG_NUM=\${CUT(RG_LIST,|,\${RG_POS})})")
-                        appendLine(" same => n,Set(_PICKUPMARK=\${RG_NUM})")
-                        appendLine(" same => n,Dial(Local/\${RG_NUM}@from-internal-extensions/n,$perMember,$dialOpts)")
-                        appendLine(" same => n,GotoIf($[\"\${DIALSTATUS}\"=\"ANSWER\"]?done)")
-                        appendLine(" same => n,Set(RG_TRY=\$[\${RG_TRY} + 1])")
-                        appendLine(" same => n,Goto(loop)")
-                    }
-                }
+            appendAvailabilityCheck(activeMembers, "RG_AVAIL", "rg")
+            appendLine(" same => n,GotoIf($[\"\${RG_AVAIL}\"=\"0\"]?unavailable)")
+            if (connectingAudio != null) {
+                appendSafeAnswer("rg_conn")
+                appendLine(" same => n,Playback(custom/$connectingAudio)")
+            }
+            appendDialOptsSet(rg.ringMusicMode, rg.mohClass, "RG_DIAL_OPTS")
+            if (activeMembers.isNotEmpty()) {
+                appendRingGroupDial(
+                    members = activeMembers,
+                    strategy = rg.strategy,
+                    ringTimeout = rg.ringTimeout,
+                    dialOptsVar = "RG_DIAL_OPTS",
+                    pickupMark = rg.number,
+                    memoryKey = "RGMEM/${rg.id}",
+                    labelPrefix = "",
+                    doneLabel = "done",
+                )
             }
             appendLine(" same => n(done),Set(__NO_VM=0)")
             appendLine(" same => n,GotoIf($[\"\${DIALSTATUS}\"=\"ANSWER\"]?end)")
-            appendLine(" same => n,${lookup.compileDestination(rg.failoverDest)}")
+            appendLine(" same => n(unavailable),Set(__NO_VM=0)")
+            if (unavailableAudio != null) {
+                appendSafeAnswer("rg_unavail")
+                appendLine(" same => n,Playback(custom/$unavailableAudio)")
+            }
+            val failoverAction = if (rg.failoverDest.type == DestinationType.VOICEMAIL &&
+                unavailableAudio != null &&
+                rg.voicemailSkipGreeting
+            ) {
+                val ext = rg.failoverDest.id?.let { lookup.extById[it] }
+                val mailbox = ext?.number ?: rg.failoverDest.value?.filter { it.isDigit() }?.takeIf { it.isNotEmpty() }
+                if (mailbox != null) "VoiceMail(${mailbox}@default,s)" else "Hangup()"
+            } else {
+                lookup.compileDestination(rg.failoverDest)
+            }
+            appendLine(" same => n,$failoverAction")
             appendLine(" same => n(end),Hangup()")
             appendLine()
         }
@@ -1049,6 +1042,442 @@ object AsteriskConfigCompiler {
             appendLine("exten => s,1,NoOp(Announcement: $safeName)")
             appendLine(" same => n,Answer()")
             appendLine(" same => n,Playback(custom/${audio.storageKey})")
+            appendLine(" same => n,Hangup()")
+            appendLine()
+        }
+    }
+
+    private fun StringBuilder.appendSafeAnswer(labelPrefix: String) {
+        appendLine(" same => n,GotoIf($[\"\${CHANNEL(state)}\"=\"Up\"]?${labelPrefix}_answered)")
+        appendLine(" same => n,Answer(300)")
+        appendLine(" same => n(${labelPrefix}_answered),NoOp(Channel ready)")
+    }
+
+    private fun StringBuilder.appendDialOptsSet(ringMusicMode: String, mohClass: String, varName: String) {
+        if (ringMusicMode.uppercase() == "MOH") {
+            val safeMoh = mohClass.ifBlank { "default" }
+            appendLine(" same => n,Set($varName=tm($safeMoh))")
+        } else {
+            appendLine(" same => n,ExecIf($[\"\${CHANNEL(state)}\"=\"Up\"]?Set($varName=tr):Set($varName=t))")
+        }
+    }
+
+    private fun StringBuilder.appendAvailabilityCheck(
+        members: List<ExtensionDto>,
+        availVar: String,
+        labelPrefix: String,
+    ) {
+        appendLine(" same => n,Set($availVar=0)")
+        val active = members.filter { it.enabled && !it.dndEnabled }
+        if (active.isEmpty()) return
+        active.forEachIndexed { idx, ext ->
+            val nextLabel = if (idx < active.lastIndex) "${labelPrefix}_chk_${idx + 1}" else "${labelPrefix}_avail_done"
+            appendLine(" same => n,GotoIf(\${DB_EXISTS(DND/${ext.number})}?$nextLabel)")
+            if (ext.endpointType == "BOTH") {
+                appendLine(" same => n,Set(AVAIL_DS1=\${DEVICE_STATE(PJSIP/${ext.number})})")
+                appendLine(" same => n,Set(AVAIL_DS2=\${DEVICE_STATE(PJSIP/${ext.number}-webrtc)})")
+                appendLine(
+                    " same => n,GotoIf($[(\"\${AVAIL_DS1}\"!=\"UNAVAILABLE\" & \"\${AVAIL_DS1}\"!=\"INVALID\" & \"\${AVAIL_DS1}\"!=\"UNKNOWN\") | " +
+                        "(\"\${AVAIL_DS2}\"!=\"UNAVAILABLE\" & \"\${AVAIL_DS2}\"!=\"INVALID\" & \"\${AVAIL_DS2}\"!=\"UNKNOWN\")]?${labelPrefix}_avail_yes)",
+                )
+            } else {
+                appendLine(" same => n,Set(AVAIL_DS1=\${DEVICE_STATE(PJSIP/${ext.number})})")
+                appendLine(
+                    " same => n,GotoIf($[\"\${AVAIL_DS1}\"!=\"UNAVAILABLE\" & \"\${AVAIL_DS1}\"!=\"INVALID\" & \"\${AVAIL_DS1}\"!=\"UNKNOWN\"]?${labelPrefix}_avail_yes)",
+                )
+            }
+            if (idx < active.lastIndex) {
+                appendLine(" same => n($nextLabel),NoOp(Check next member)")
+            }
+        }
+        appendLine(" same => n,Goto(${labelPrefix}_avail_done)")
+        appendLine(" same => n(${labelPrefix}_avail_yes),Set($availVar=1)")
+        appendLine(" same => n(${labelPrefix}_avail_done),NoOp(Availability $availVar)")
+    }
+
+    private fun StringBuilder.appendRingGroupDial(
+        members: List<ExtensionDto>,
+        strategy: String,
+        ringTimeout: Int,
+        dialOptsVar: String,
+        pickupMark: String,
+        memoryKey: String,
+        labelPrefix: String,
+        doneLabel: String,
+    ) {
+        val active = members.filter { it.enabled && !it.dndEnabled }
+        if (active.isEmpty()) return
+        val loopLabel = if (labelPrefix.isEmpty()) "loop" else "${labelPrefix}_loop"
+        when (strategy.uppercase()) {
+            "RING_ALL" -> {
+                val dialTargets = active.joinToString("&") { ext ->
+                    if (ext.endpointType == "BOTH") "PJSIP/${ext.number}&PJSIP/${ext.number}-webrtc"
+                    else "PJSIP/${ext.number}"
+                }
+                appendLine(" same => n,Set(_PICKUPMARK=$pickupMark)")
+                appendLine(" same => n,Dial($dialTargets,$ringTimeout,\${$dialOptsVar})")
+            }
+            "HUNT" -> {
+                val perMember = (ringTimeout / active.size).coerceAtLeast(5)
+                active.forEach { ext ->
+                    val target = if (ext.endpointType == "BOTH") "PJSIP/${ext.number}&PJSIP/${ext.number}-webrtc"
+                    else "PJSIP/${ext.number}"
+                    appendLine(" same => n,Set(_PICKUPMARK=${ext.number})")
+                    appendLine(" same => n,Dial($target,$perMember,\${$dialOptsVar})")
+                    appendLine(" same => n,GotoIf($[\"\${DIALSTATUS}\"=\"ANSWER\"]?$doneLabel)")
+                }
+            }
+            "MEMORY_HUNT" -> {
+                val perMember = (ringTimeout / active.size).coerceAtLeast(5)
+                val count = active.size
+                appendLine(" same => n,Set(RG_IDX=\${IF(\${DB_EXISTS($memoryKey)}?\${DB($memoryKey)}:0)})")
+                appendLine(" same => n,Set(RG_NEXT=\$[(\${RG_IDX} + 1) % $count])")
+                appendLine(" same => n,Set(DB($memoryKey)=\${RG_NEXT})")
+                appendLine(" same => n,Set(RG_LIST=${active.joinToString("|") { it.number }})")
+                appendLine(" same => n,Set(RG_TRY=0)")
+                appendLine(" same => n($loopLabel),GotoIf($[\${RG_TRY} >= $count]?$doneLabel)")
+                appendLine(" same => n,Set(RG_POS=\$[((\${RG_IDX} + \${RG_TRY}) % $count) + 1])")
+                appendLine(" same => n,Set(RG_NUM=\${CUT(RG_LIST,|,\${RG_POS})})")
+                appendLine(" same => n,Set(_PICKUPMARK=\${RG_NUM})")
+                appendLine(" same => n,Dial(Local/\${RG_NUM}@from-internal-extensions/n,$perMember,\${$dialOptsVar})")
+                appendLine(" same => n,GotoIf($[\"\${DIALSTATUS}\"=\"ANSWER\"]?$doneLabel)")
+                appendLine(" same => n,Set(RG_TRY=\$[\${RG_TRY} + 1])")
+                appendLine(" same => n,Goto($loopLabel)")
+            }
+            "RANDOM" -> {
+                val perMember = (ringTimeout / active.size).coerceAtLeast(5)
+                val count = active.size
+                appendLine(" same => n,Set(RG_IDX=\${RAND(0,${count - 1})})")
+                appendLine(" same => n,Set(RG_LIST=${active.joinToString("|") { it.number }})")
+                appendLine(" same => n,Set(RG_TRY=0)")
+                appendLine(" same => n($loopLabel),GotoIf($[\${RG_TRY} >= $count]?$doneLabel)")
+                appendLine(" same => n,Set(RG_POS=\$[((\${RG_IDX} + \${RG_TRY}) % $count) + 1])")
+                appendLine(" same => n,Set(RG_NUM=\${CUT(RG_LIST,|,\${RG_POS})})")
+                appendLine(" same => n,Set(_PICKUPMARK=\${RG_NUM})")
+                appendLine(" same => n,Dial(Local/\${RG_NUM}@from-internal-extensions/n,$perMember,\${$dialOptsVar})")
+                appendLine(" same => n,GotoIf($[\"\${DIALSTATUS}\"=\"ANSWER\"]?$doneLabel)")
+                appendLine(" same => n,Set(RG_TRY=\$[\${RG_TRY} + 1])")
+                appendLine(" same => n,Goto($loopLabel)")
+            }
+        }
+    }
+
+    private fun StringBuilder.appendCallFlow(
+        route: InboundRouteDto,
+        snapshot: PbxSnapshot,
+        lookup: SnapshotLookup,
+    ) {
+        val flow = route.flow ?: return
+        val startNode = flow.nodes.firstOrNull { it.type == CallFlowNodeType.START } ?: return
+        val orderedNodes = listOf(startNode) + flow.nodes.filter { it.id != startNode.id }.sortedBy { it.id }
+        val nodeIndexById = orderedNodes.mapIndexed { idx, node -> node.id to idx }.toMap()
+        val edgeTarget = flow.edges.associate { (it.source to it.sourceHandle) to it.target }
+        val tz = snapshot.settings.timezone.ifBlank { "Europe/Berlin" }
+        val monthNames = arrayOf("", "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+        val safeRouteName = AsteriskSanitizer.escapeDialplanString(route.name)
+        val flowCtx = "flow-inroute-${route.id}"
+
+        fun jumpTo(sourceId: String, handle: String): String {
+            val targetIdx = edgeTarget[sourceId to handle]?.let { nodeIndexById[it] }
+            return if (targetIdx != null) "Goto(n$targetIdx)" else "Hangup()"
+        }
+
+        fun externalJumpTo(sourceId: String, handle: String): String {
+            val targetIdx = edgeTarget[sourceId to handle]?.let { nodeIndexById[it] }
+            return if (targetIdx != null) "Goto($flowCtx,s,n$targetIdx)" else "Hangup()"
+        }
+
+        fun resolveMembers(cfg: CallFlowNodeConfig): List<ExtensionDto> {
+            val rawIds = when {
+                cfg.ringGroupId != null -> lookup.ringGroupById[cfg.ringGroupId]
+                    ?.takeIf { it.enabled }?.memberExtensionIds.orEmpty()
+                else -> cfg.memberExtensionIds
+            }
+            return rawIds.mapNotNull { lookup.extById[it] }.filter { it.enabled && !it.dndEnabled }
+        }
+
+        val ivrNodes = mutableListOf<Pair<Int, CallFlowNode>>()
+
+        appendLine("[$flowCtx]")
+        appendLine("exten => s,1,NoOp(Call Flow for Inbound Route ${route.id}: $safeRouteName)")
+        appendLine(" same => n,Set(__XFER_FLAGS=t)")
+        appendLine(" same => n,Set(__TRANSFER_CONTEXT=from-internal-extensions)")
+        appendLine(" same => n,Set(__FLOW_STEPS=\${IF($[\"\${FLOW_STEPS}\"=\"\"]?0:\${FLOW_STEPS})})")
+
+        orderedNodes.forEachIndexed { idx, node ->
+            val cfg = node.config
+            val safeLabel = AsteriskSanitizer.escapeDialplanString(node.label.ifBlank { node.id })
+            appendLine(" same => n(n$idx),Set(__FLOW_STEPS=\$[\${FLOW_STEPS} + 1])")
+            appendLine(" same => n,GotoIf($[\${FLOW_STEPS} > $MAX_FLOW_STEPS]?flow-abort)")
+            appendLine(" same => n,NoOp(Node ${node.type}: $safeLabel)")
+
+            when (node.type) {
+                CallFlowNodeType.START -> {
+                    appendLine(" same => n,${jumpTo(node.id, "next")}")
+                }
+                CallFlowNodeType.ANNOUNCEMENT -> {
+                    val audioKey = cfg.audioId
+                        ?.let { lookup.audioById[it]?.takeIf { a -> a.category == "ANNOUNCEMENT" }?.storageKey }
+                    if (audioKey != null) {
+                        appendSafeAnswer("n${idx}_ann")
+                        appendLine(" same => n,Playback(custom/$audioKey)")
+                    }
+                    appendLine(" same => n,${jumpTo(node.id, "next")}")
+                }
+                CallFlowNodeType.AVAILABILITY_CHECK -> {
+                    val activeMembers = resolveMembers(cfg)
+                    appendAvailabilityCheck(activeMembers, "CF_AVAIL", "n$idx")
+                    appendLine(" same => n,GotoIf($[\"\${CF_AVAIL}\"=\"0\"]?n${idx}_off)")
+                    appendLine(" same => n,${jumpTo(node.id, "available")}")
+                    appendLine(" same => n(n${idx}_off),${jumpTo(node.id, "offline")}")
+                }
+                CallFlowNodeType.TIME_CONDITION -> {
+                    when (cfg.manualOverride) {
+                        "FORCE_OPEN" -> appendLine(" same => n,Goto(n${idx}_open)")
+                        "FORCE_CLOSED" -> appendLine(" same => n,Goto(n${idx}_closed)")
+                        else -> {
+                            if (cfg.useHolidays) {
+                                snapshot.holidays.sortedBy { it.date }.forEach { holiday ->
+                                    val parsed = runCatching { LocalDate.parse(holiday.date) }.getOrNull() ?: return@forEach
+                                    if (holiday.recurring) {
+                                        val mon = monthNames[parsed.monthValue]
+                                        appendLine(" same => n,GotoIfTime(*,*,${parsed.dayOfMonth},$mon,$tz?n${idx}_closed)")
+                                    } else {
+                                        appendLine(" same => n,GotoIf($[\"\${STRFTIME(\${EPOCH},$tz,%Y-%m-%d)}\"=\"${holiday.date}\"]?n${idx}_closed)")
+                                    }
+                                }
+                            }
+                            val group = cfg.timeGroupId?.let { lookup.timeGroupById[it] }
+                            if (group != null) {
+                                group.rules.forEach { rule ->
+                                    val asteriskDays = rule.daysOfWeek.replace(",", "&")
+                                    appendLine(" same => n,GotoIfTime(${rule.startTime}-${rule.endTime},$asteriskDays,*,*,$tz?n${idx}_open)")
+                                }
+                            }
+                            appendLine(" same => n,Goto(n${idx}_closed)")
+                        }
+                    }
+                    appendLine(" same => n(n${idx}_open),${jumpTo(node.id, "open")}")
+                    appendLine(" same => n(n${idx}_closed),${jumpTo(node.id, "closed")}")
+                }
+                CallFlowNodeType.RING_GROUP -> {
+                    val rg = cfg.ringGroupId?.let { lookup.ringGroupById[it] }
+                    val activeMembers = resolveMembers(cfg)
+                    val strategy = rg?.strategy ?: cfg.strategy
+                    val ringTimeout = rg?.ringTimeout ?: cfg.ringTimeout
+                    val cidPrefix = cfg.cidPrefix.ifBlank { rg?.cidPrefix.orEmpty() }
+                    val ringMusicMode = rg?.ringMusicMode ?: cfg.ringMusicMode
+                    val mohClass = rg?.mohClass ?: cfg.mohClass
+                    val connectingAudio = (cfg.connectingAudioId ?: rg?.connectingAudioId)
+                        ?.let { lookup.audioById[it]?.takeIf { a -> a.category == "ANNOUNCEMENT" }?.storageKey }
+                    val unavailableAudio = (cfg.unavailableAudioId ?: rg?.unavailableAudioId)
+                        ?.let { lookup.audioById[it]?.takeIf { a -> a.category == "ANNOUNCEMENT" }?.storageKey }
+                    val pickupMark = rg?.number ?: activeMembers.firstOrNull()?.number ?: "rg${route.id}$idx"
+                    val memoryKey = if (rg != null) "RGMEM/${rg.id}" else "RGMEM/flow-${route.id}-$idx"
+
+                    appendLine(" same => n,Set(DIALSTATUS=)")
+                    appendLine(" same => n,Set(__NO_VM=1)")
+                    appendLine(" same => n,Set(__XFER_FLAGS=t)")
+                    if (cidPrefix.isNotBlank()) {
+                        val safePrefix = AsteriskSanitizer.escapeDialplanString(cidPrefix)
+                        appendLine(" same => n,Set(CALLERID(name)=$safePrefix\${CALLERID(name)})")
+                    }
+                    appendAvailabilityCheck(activeMembers, "CF_AVAIL", "n$idx")
+                    if (cfg.splitOfflineBranch) {
+                        appendLine(" same => n,GotoIf($[\"\${CF_AVAIL}\"=\"0\"]?n${idx}_offline)")
+                    } else {
+                        appendLine(" same => n,GotoIf($[\"\${CF_AVAIL}\"=\"0\"]?n${idx}_unavail)")
+                    }
+                    if (connectingAudio != null) {
+                        appendSafeAnswer("n${idx}_conn")
+                        appendLine(" same => n,Playback(custom/$connectingAudio)")
+                    }
+                    appendDialOptsSet(ringMusicMode, mohClass, "CF_DIAL_OPTS")
+                    if (activeMembers.isNotEmpty()) {
+                        appendRingGroupDial(
+                            members = activeMembers,
+                            strategy = strategy,
+                            ringTimeout = ringTimeout,
+                            dialOptsVar = "CF_DIAL_OPTS",
+                            pickupMark = pickupMark,
+                            memoryKey = memoryKey,
+                            labelPrefix = "n$idx",
+                            doneLabel = "n${idx}_done",
+                        )
+                    }
+                    appendLine(" same => n(n${idx}_done),Set(__NO_VM=0)")
+                    appendLine(" same => n,GotoIf($[\"\${DIALSTATUS}\"=\"ANSWER\"]?n${idx}_end)")
+                    if (cfg.splitOfflineBranch) {
+                        if (unavailableAudio != null) {
+                            appendSafeAnswer("n${idx}_unavail_aud")
+                            appendLine(" same => n,Playback(custom/$unavailableAudio)")
+                        }
+                        appendLine(" same => n,${jumpTo(node.id, "noanswer")}")
+                        appendLine(" same => n(n${idx}_offline),Set(__NO_VM=0)")
+                        if (unavailableAudio != null) {
+                            appendSafeAnswer("n${idx}_offline_aud")
+                            appendLine(" same => n,Playback(custom/$unavailableAudio)")
+                        }
+                        appendLine(" same => n,${jumpTo(node.id, "offline")}")
+                    } else {
+                        appendLine(" same => n(n${idx}_unavail),Set(__NO_VM=0)")
+                        if (unavailableAudio != null) {
+                            appendSafeAnswer("n${idx}_unavail_aud")
+                            appendLine(" same => n,Playback(custom/$unavailableAudio)")
+                        }
+                        appendLine(" same => n,${jumpTo(node.id, "unavailable")}")
+                    }
+                    appendLine(" same => n(n${idx}_end),Hangup()")
+                }
+                CallFlowNodeType.IVR_MENU -> {
+                    ivrNodes.add(idx to node)
+                    appendLine(" same => n,Goto($flowCtx-ivr-$idx,s,1)")
+                }
+                CallFlowNodeType.EXTENSION -> {
+                    val ext = cfg.extensionId?.let { lookup.extById[it] }
+                    if (ext == null || !ext.enabled) {
+                        appendLine(" same => n,${jumpTo(node.id, "unavailable")}")
+                    } else {
+                        val hasUnavailableEdge = edgeTarget.containsKey(node.id to "unavailable")
+                        val dialTarget = if (ext.endpointType == "BOTH") {
+                            "PJSIP/${ext.number}&PJSIP/${ext.number}-webrtc"
+                        } else {
+                            "PJSIP/${ext.number}"
+                        }
+                        appendLine(" same => n,Set(DIALSTATUS=)")
+                        appendLine(" same => n,Set(__NO_VM=1)")
+                        appendLine(" same => n,Set(__XFER_FLAGS=t)")
+                        appendLine(" same => n,Set(_PICKUPMARK=${ext.number})")
+                        if (ext.dndEnabled) {
+                            appendLine(" same => n,Set(DIALSTATUS=BUSY)")
+                        } else {
+                            appendLine(" same => n,GotoIf(\${DB_EXISTS(DND/${ext.number})}?n${idx}_dnd)")
+                            appendDialOptsSet(cfg.ringMusicMode, cfg.mohClass, "CF_DIAL_OPTS")
+                            appendLine(" same => n,Dial($dialTarget,${cfg.ringTimeout},\${CF_DIAL_OPTS})")
+                            appendLine(" same => n,Goto(n${idx}_after)")
+                            appendLine(" same => n(n${idx}_dnd),Set(DIALSTATUS=BUSY)")
+                            appendLine(" same => n(n${idx}_after),NoOp(Extension dial finished)")
+                        }
+                        appendLine(" same => n,Set(__NO_VM=0)")
+                        appendLine(" same => n,GotoIf($[\"\${DIALSTATUS}\"=\"ANSWER\"]?n${idx}_end)")
+                        if (hasUnavailableEdge) {
+                            appendLine(" same => n,${jumpTo(node.id, "unavailable")}")
+                        } else {
+                            val vmEnabled = ext.voicemailEnabled && ext.voicemailPin.isNotBlank()
+                            val busyAction = ext.cfBusy?.let { lookup.compileDestination(it) }
+                                ?: if (vmEnabled) "VoiceMail(${ext.number}@default,b)" else "Busy(5)"
+                            val noAnswerAction = ext.cfNoAnswer?.let { lookup.compileDestination(it) }
+                                ?: if (vmEnabled) "VoiceMail(${ext.number}@default,u)" else "Hangup()"
+                            appendLine(" same => n,GotoIf($[\"\${DIALSTATUS}\"=\"BUSY\"]?n${idx}_busy)")
+                            appendLine(" same => n,$noAnswerAction")
+                            appendLine(" same => n,Goto(n${idx}_end)")
+                            appendLine(" same => n(n${idx}_busy),$busyAction")
+                        }
+                        appendLine(" same => n(n${idx}_end),Hangup()")
+                    }
+                }
+                CallFlowNodeType.QUEUE -> {
+                    val q = cfg.queueId?.let { lookup.queueById[it] }
+                    if (q == null || !q.enabled) {
+                        appendLine(" same => n,${jumpTo(node.id, "failover")}")
+                    } else {
+                        val waitArg = if (q.maxWaitSeconds == 0) "" else q.maxWaitSeconds.toString()
+                        appendLine(" same => n,Set(__XFER_FLAGS=t)")
+                        appendSafeAnswer("n${idx}_q")
+                        appendLine(" same => n,Queue(queue-${q.id},t,,,$waitArg)")
+                        appendLine(" same => n,${jumpTo(node.id, "failover")}")
+                    }
+                }
+                CallFlowNodeType.VOICEMAIL -> {
+                    val ext = cfg.extensionId?.let { lookup.extById[it] }
+                    if (ext == null) {
+                        appendLine(" same => n,Hangup()")
+                    } else {
+                        val flag = when (cfg.voicemailGreeting) {
+                            "SKIP" -> "s"
+                            "BUSY" -> "b"
+                            else -> "u"
+                        }
+                        appendLine(" same => n,VoiceMail(${ext.number}@default,$flag)")
+                        appendLine(" same => n,Hangup()")
+                    }
+                }
+                CallFlowNodeType.CONFERENCE -> {
+                    val conf = cfg.conferenceId?.let { lookup.confById[it] }
+                    if (conf != null && conf.enabled) {
+                        appendLine(" same => n,Goto(conf-${conf.id},s,1)")
+                    } else {
+                        appendLine(" same => n,Hangup()")
+                    }
+                }
+                CallFlowNodeType.EXTERNAL -> {
+                    val number = runCatching { AsteriskSanitizer.validateExternalNumber(cfg.externalNumber) }.getOrNull()
+                    if (number != null) {
+                        appendLine(" same => n,Goto(outbound-routes,$number,1)")
+                    } else {
+                        appendLine(" same => n,Hangup()")
+                    }
+                }
+                CallFlowNodeType.END -> {
+                    if (cfg.endAction == "BUSY") {
+                        appendLine(" same => n,Busy(5)")
+                    }
+                    appendLine(" same => n,Hangup()")
+                }
+            }
+        }
+
+        appendLine(" same => n(flow-abort),NoOp(Call flow step limit exceeded)")
+        appendLine(" same => n,Congestion(3)")
+        appendLine(" same => n,Hangup()")
+        appendLine()
+
+        ivrNodes.forEach { (idx, node) ->
+            val cfg = node.config
+            val safeIvrLabel = AsteriskSanitizer.escapeDialplanString(node.label.ifBlank { node.id })
+            val greeting = cfg.greetingAudioId
+                ?.let { lookup.audioById[it]?.takeIf { a -> a.category == "ANNOUNCEMENT" }?.storageKey }
+            val invalidAudio = cfg.invalidAudioId
+                ?.let { lookup.audioById[it]?.takeIf { a -> a.category == "ANNOUNCEMENT" }?.storageKey }
+            val timeoutAudio = cfg.timeoutAudioId
+                ?.let { lookup.audioById[it]?.takeIf { a -> a.category == "ANNOUNCEMENT" }?.storageKey }
+
+            appendLine("[$flowCtx-ivr-$idx]")
+            if (cfg.directDialExtensions) {
+                appendLine("include => from-internal-extensions")
+            }
+            appendLine("exten => s,1,NoOp(Flow IVR: $safeIvrLabel)")
+            appendLine(" same => n,Set(__XFER_FLAGS=t)")
+            appendLine(" same => n,Set(__TRANSFER_CONTEXT=from-internal-extensions)")
+            appendSafeAnswer("ivr${idx}_ans")
+            appendLine(" same => n,Set(__IVR_TRIES=0)")
+            if (greeting != null) {
+                appendLine(" same => n(menu),Background(custom/$greeting)")
+            } else {
+                appendLine(" same => n(menu),Wait(0.2)")
+            }
+            appendLine(" same => n,WaitExten(${cfg.timeoutSeconds})")
+            cfg.ivrBranches.sortedBy { it.digit }.forEach { branch ->
+                val handle = CallFlowValidator.ivrBranchHandle(branch.digit)
+                appendLine("exten => ${branch.digit},1,NoOp(Flow IVR Option ${branch.digit})")
+                appendLine(" same => n,${externalJumpTo(node.id, handle)}")
+                appendLine(" same => n,Hangup()")
+            }
+            appendLine("exten => i,1,NoOp(Flow IVR Invalid Input)")
+            appendLine(" same => n,Set(__IVR_TRIES=\$[\${IVR_TRIES} + 1])")
+            if (invalidAudio != null) {
+                appendLine(" same => n,Playback(custom/$invalidAudio)")
+            }
+            appendLine(" same => n,GotoIf($[\${IVR_TRIES} < ${cfg.maxRetries}]?s,menu)")
+            appendLine(" same => n,${externalJumpTo(node.id, "invalid")}")
+            appendLine(" same => n,Hangup()")
+            appendLine("exten => t,1,NoOp(Flow IVR Timeout)")
+            appendLine(" same => n,Set(__IVR_TRIES=\$[\${IVR_TRIES} + 1])")
+            if (timeoutAudio != null) {
+                appendLine(" same => n,Playback(custom/$timeoutAudio)")
+            }
+            appendLine(" same => n,GotoIf($[\${IVR_TRIES} < ${cfg.maxRetries}]?s,menu)")
+            appendLine(" same => n,${externalJumpTo(node.id, "timeout")}")
             appendLine(" same => n,Hangup()")
             appendLine()
         }
