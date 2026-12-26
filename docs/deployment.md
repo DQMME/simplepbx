@@ -8,7 +8,7 @@ SimplePBX runs cleanly via Docker Compose on a VPS, inside **Dokploy**, on a loc
 
 - `ghcr.io/dqmme/simplepbx:latest`
 - `ghcr.io/dqmme/simplepbx-asterisk:latest`
-- `ghcr.io/dqmme/simplepbx-acme:latest` *(optional `acme` Compose profile for automated DNS-01 SIP-TLS certificates)*
+- `ghcr.io/dqmme/simplepbx-acme:latest` *(optional automated DNS-01 SIP-TLS certificate manager, enabled via `SIMPLEPBX_ACME_ENABLED=true`)*
 
 Pin a specific release tag via `SIMPLEPBX_VERSION` in `.env` (defaults to `latest`).
 
@@ -149,6 +149,7 @@ services:
     pids_limit: 128
     mem_limit: 256m
     environment:
+      SIMPLEPBX_ACME_ENABLED: ${SIMPLEPBX_ACME_ENABLED:-false}
       TZ: ${TZ:-Europe/Berlin}
     volumes:
       - acme-state:/var/lib/simplepbx-acme
@@ -183,7 +184,7 @@ Choose one of these options for client connections:
 
 1. **Built-in WebRTC Softphone / PWA (recommended):** uses HTTPS and `/ws/sip` behind your reverse proxy, so it automatically trusts your Let's Encrypt certificate.
 2. **SIP over TCP or UDP (`5060`):** works immediately in Linphone, Zoiper, and desk phones without changing certificates (optionally tunnel over UDP WireGuard for encryption).
-3. **Automated DNS-01 ACME container (recommended for SIP-TLS `5061`):** start the optional `acme` service (`docker compose --profile acme up -d`, or include the `acme` service in Dokploy) — zero port `80` / Traefik conflict! Open **Settings → TLS & Certificate**, pick your DNS provider (**Netcup**, **Cloudflare**, **Hetzner Cloud DNS**, **IONOS**, or **Third-party / Custom** for all 214 `acme.sh` DNS hooks), follow the built-in setup guide, run **Staging Test**, and issue your certificate. Asterisk watches `/etc/asterisk/keys/` automatically and reloads `res_pjsip.so` live on renewal without dropping calls.
+3. **Automated DNS-01 ACME container (recommended for SIP-TLS `5061`):** set `SIMPLEPBX_ACME_ENABLED=true` in `.env` (or your Dokploy environment) and restart the stack — zero port `80` / Traefik conflict! Open **Settings → TLS & Certificate**, pick your DNS provider (**Netcup**, **Cloudflare**, **Hetzner Cloud DNS**, **IONOS**, or **Third-party / Custom** for all 214 `acme.sh` DNS hooks), follow the built-in setup guide, run **Staging Test**, and issue your certificate. Asterisk watches `/etc/asterisk/keys/` automatically and reloads `res_pjsip.so` live on renewal without dropping calls.
 4. **Manual CA-signed certificate for port `5061`:** copy `fullchain.pem` to `/etc/asterisk/keys/asterisk.pem` (`0640`, `asterisk:asterisk`) and `privkey.pem` to `/etc/asterisk/keys/asterisk.key` (`0600`, `asterisk:asterisk`) as **regular files** (`entrypoint.sh` refuses symlinks in `/etc/asterisk/keys/` for security), set `ASTERISK_CERT_CN` to match your domain, and reload (or let the watcher detect the update within 15 s):
 
    ```bash

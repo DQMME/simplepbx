@@ -15,16 +15,29 @@ REQUEST_FILE="${STATE_DIR}/request.json"
 STATUS_FILE="${STATE_DIR}/status.json"
 HEARTBEAT_FILE="${STATE_DIR}/heartbeat.json"
 LOG_FILE="${STATE_DIR}/acme.log"
+DISABLED_MARKER="/tmp/acme-disabled"
 POLL_INTERVAL=3
 HEARTBEAT_INTERVAL=15
 AUTO_RENEW_INTERVAL=43200
 MAX_LOG_LINES=200
 
 RUNNING=1
+SLEEP_PID=""
 STOP_REQUESTED() {
     RUNNING=0
+    if [ -n "${SLEEP_PID}" ]; then
+        kill "${SLEEP_PID}" 2>/dev/null || true
+    fi
 }
 trap STOP_REQUESTED INT TERM
+
+is_truthy() {
+    val="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
+    case "${val}" in
+        true|1|yes|on) return 0 ;;
+        *) return 1 ;;
+    esac
+}
 
 # Refuse symlinks on shared state/key paths.
 check_not_symlink() {
@@ -48,6 +61,23 @@ chown root:"${ASTERISK_GID}" "${STATE_DIR}" 2>/dev/null || true
 chmod 2770 "${STATE_DIR}"
 chown root:root "${ACME_HOME}" 2>/dev/null || true
 chmod 700 "${ACME_HOME}"
+
+rm -f "${DISABLED_MARKER}"
+if ! is_truthy "${SIMPLEPBX_ACME_ENABLED:-false}"; then
+    if [ -f "${HEARTBEAT_FILE}" ] && [ ! -L "${HEARTBEAT_FILE}" ]; then
+        rm -f "${HEARTBEAT_FILE}"
+    fi
+    : > "${DISABLED_MARKER}"
+    echo "ACME worker disabled (set SIMPLEPBX_ACME_ENABLED=true to enable DNS-01 certificate management)."
+    while [ "${RUNNING}" -eq 1 ]; do
+        sleep 30 &
+        SLEEP_PID=$!
+        wait "${SLEEP_PID}" 2>/dev/null || true
+        SLEEP_PID=""
+    done
+    echo "ACME worker stopping cleanly"
+    exit 0
+fi
 
 ACME_VERSION="$("${ACME_BIN}" --version 2>/dev/null | awk 'NR==2{print; exit}' | tr -d '\r' || echo "unknown")"
 HOOKS_JSON="$(
@@ -529,7 +559,10 @@ while [ "${RUNNING}" -eq 1 ]; do
         fi
     fi
 
-    sleep "${POLL_INTERVAL}"
+    sleep "${POLL_INTERVAL}" &
+    SLEEP_PID=$!
+    wait "${SLEEP_PID}" 2>/dev/null || true
+    SLEEP_PID=""
 done
 
 echo "ACME worker stopping cleanly"

@@ -756,7 +756,7 @@
       "worker": {
         "title": "ACME-Container (DNS-01)",
         "offline": "Offline",
-        "offlineTitle": "Optionaler ACME-Container läuft aktuell nicht. Starte ihn mit:",
+        "offlineTitle": "ACME-Container ist deaktiviert oder läuft nicht. Setze in .env / Umgebungsvariablen und starte neu:",
         "idle": "Bereit",
         "running": "Läuft…",
         "success": "Erfolgreich",

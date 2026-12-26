@@ -95,8 +95,7 @@ services:
 
   acme:
     image: ghcr.io/dqmme/simplepbx-acme:${SIMPLEPBX_VERSION:-latest}
-    # Optional DNS-01 TLS certificate manager. Enable with: docker compose --profile acme up -d
-    profiles: ["acme"]
+    # Optional DNS-01 TLS certificate manager. Set SIMPLEPBX_ACME_ENABLED=true in .env to enable.
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
@@ -111,6 +110,7 @@ services:
     pids_limit: 128
     mem_limit: 256m
     environment:
+      SIMPLEPBX_ACME_ENABLED: ${SIMPLEPBX_ACME_ENABLED:-false}
       TZ: ${TZ:-Europe/Berlin}
     volumes:
       - acme-state:/var/lib/simplepbx-acme

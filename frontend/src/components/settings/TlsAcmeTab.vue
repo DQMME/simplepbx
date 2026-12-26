@@ -413,7 +413,7 @@ onUnmounted(() => {
             class="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300"
           >
             <p class="font-medium">{{ t('settings.tls.worker.offlineTitle') }}</p>
-            <code class="mt-1 block font-mono text-[11px]">docker compose --profile acme up -d</code>
+            <code class="mt-1 block font-mono text-[11px]">SIMPLEPBX_ACME_ENABLED=true</code>
           </div>
         </div>
 

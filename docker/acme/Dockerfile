@@ -13,6 +13,6 @@ COPY acme-worker.sh /usr/local/bin/acme-worker.sh
 RUN chmod 755 /usr/local/bin/acme-worker.sh
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-    CMD test -f /var/lib/simplepbx-acme/heartbeat.json && test -n "$(find /var/lib/simplepbx-acme/heartbeat.json -mmin -2 2>/dev/null)" || exit 1
+    CMD test -f /tmp/acme-disabled || (test -f /var/lib/simplepbx-acme/heartbeat.json && test -n "$(find /var/lib/simplepbx-acme/heartbeat.json -mmin -2 2>/dev/null)") || exit 1
 
 ENTRYPOINT ["/usr/local/bin/acme-worker.sh"]

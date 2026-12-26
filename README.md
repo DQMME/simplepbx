@@ -73,7 +73,7 @@ In **Step 2** (or later under **Settings → Network & NAT**), enter your server
 ### 4. Connect a phone & test audio
 
 - **Built-in WebRTC Softphone / PWA** *(recommended)*: open SimplePBX over HTTPS and use the integrated browser phone — it reuses your reverse proxy's TLS certificate and works immediately.
-- **External SIP app / desk phone** (Linphone, Zoiper, Yealink, etc.): start with **UDP or TCP port `5060`**. For **SIP-TLS on port `5061`** (plus SRTP on extensions), enable the optional DNS-01 ACME container (`docker compose --profile acme up -d`) and configure it under **Settings → TLS & Certificate** — see [SIP-TLS Certificate (Port 5061)](docs/deployment.md#sip-tls-certificate-port-5061).
+- **External SIP app / desk phone** (Linphone, Zoiper, Yealink, etc.): start with **UDP or TCP port `5060`**. For **SIP-TLS on port `5061`** (plus SRTP on extensions), set `SIMPLEPBX_ACME_ENABLED=true` in `.env` (and restart the stack) and configure it under **Settings → TLS & Certificate** — see [SIP-TLS Certificate (Port 5061)](docs/deployment.md#sip-tls-certificate-port-5061).
 - Dial **`*43`** (Echo Test) first to confirm two-way audio before testing external SIP trunks.
 
 > **Prefer building from source?** Clone the repo and run `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build` — see [Deployment](docs/deployment.md).

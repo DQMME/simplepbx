@@ -220,7 +220,7 @@ class AcmeService(
         val worker = withContext(Dispatchers.IO) { readWorkerStatus() }
         if (!worker.online) {
             throw ApiException.ServiceUnavailable(
-                "ACME container is not running. Start it with 'docker compose --profile acme up -d' or enable the acme service in Dokploy.",
+                "ACME container is disabled or not running. Set SIMPLEPBX_ACME_ENABLED=true in your environment and restart the stack.",
                 "ACME_WORKER_OFFLINE",
             )
         }

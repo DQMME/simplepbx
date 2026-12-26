@@ -756,7 +756,7 @@
       "worker": {
         "title": "ACME Container (DNS-01)",
         "offline": "Offline",
-        "offlineTitle": "The optional ACME container is not running. Start it with:",
+        "offlineTitle": "The ACME container is disabled or not running. Set this in .env / environment variables and restart:",
         "idle": "Ready",
         "running": "Running…",
         "success": "Success",

@@ -12,10 +12,11 @@
 | `ASTERISK_HTTP_HOST` | `127.0.0.1` (`asterisk` in Compose) | Upstream Asterisk HTTP/WS host for `/ws/sip`. |
 | `ASTERISK_HTTP_PORT` | `8088` | Upstream Asterisk HTTP/WS port. |
 | `ASTERISK_CERT_CN` | `simplepbx.local` | Common Name for Asterisk's auto-generated self-signed TLS/DTLS certificate (see [SIP-TLS Certificate](deployment.md#sip-tls-certificate-port-5061)). |
+| `SIMPLEPBX_ACME_ENABLED` | `false` | Enable the optional DNS-01 ACME container for automated Let's Encrypt SIP-TLS certificates on port 5061. |
 | `AMI_BIND_ADDR` | `0.0.0.0` (`127.0.0.1` in host override) | Interface AMI binds to inside the `asterisk` container. |
 | `ASTERISK_AMI_PERMIT` | loopback + RFC1918 | Comma-separated IP/netmask list allowed to connect to AMI. |
 | `SIMPLEPBX_PORT` | `8080` | Web UI, REST API, and WebSocket port. |
-| `SIMPLEPBX_VERSION` | `latest` | Image tag pulled for `ghcr.io/dqmme/simplepbx` and `simplepbx-asterisk`. |
+| `SIMPLEPBX_VERSION` | `latest` | Image tag pulled for `ghcr.io/dqmme/simplepbx`, `simplepbx-asterisk`, and `simplepbx-acme`. |
 | `SIMPLEPBX_BIND_ADDR` | `127.0.0.1` | Host interface to publish `SIMPLEPBX_PORT` on (bridge mode). |
 | `SIMPLEPBX_DATA_DIR` | `./data` (`/data` in Compose) | Directory holding `simplepbx.db` and `jwt.secret`. |
 | `SIMPLEPBX_ASTERISK_CONF_DIR` | `/etc/asterisk/simplepbx` | Directory where generated `*_simplepbx.conf` files are written. |
