@@ -158,6 +158,9 @@ function onValueInput(event: Event): void {
         @input="onValueInput"
       />
     </div>
+    <p v-if="modelValue.type === 'EXTERNAL'" class="pbx-hint">
+      {{ t('destinations.externalHint') }}
+    </p>
     <p
       v-if="modelValue.type === 'VOICEMAIL' && pbx.extensions.length > 0 && !hasVoicemailExtensions"
       class="pbx-hint"

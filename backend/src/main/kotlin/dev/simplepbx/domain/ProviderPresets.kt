@@ -37,8 +37,8 @@ object ProviderPresets {
             sendPai = true,
             trustIdInbound = true,
             qualifyFrequency = 60,
-            notesDe = "Benutzername = Zugangsnummer oder +49..., Auth-Benutzername = T-Online/SIP-Benutzer. Bei SRV/TLS Port 5061 wählen.",
-            notesEn = "Username = trunk ID or +49..., Auth Username = SIP/T-Online user. Switch to port 5061 for TLS if provisioned.",
+            notesDe = "Benutzername = Zugangsnummer oder +49... (ohne Leerzeichen/Bindestriche), Auth-Benutzername = T-Online/SIP-Benutzer. Eingehende DIDs & Caller-IDs meist im Format +49... (ohne führende 0 der Vorwahl). Bei SRV/TLS Port 5061 wählen.",
+            notesEn = "Username = trunk ID or +49... (no spaces/hyphens), Auth Username = SIP/T-Online user. Inbound DIDs & Caller IDs usually use +49... (drop area-code leading 0). Switch to port 5061 for TLS if provisioned.",
         ),
         ProviderPresetDto(
             id = "sipgate",
@@ -54,8 +54,8 @@ object ProviderPresets {
             sendPai = true,
             trustIdInbound = true,
             qualifyFrequency = 60,
-            notesDe = "SIP-ID als Benutzername & Auth-Benutzername eintragen. Für sipgate basic/team ggf. sipgate.de nutzen.",
-            notesEn = "Use your SIP-ID as username and auth username. For sipgate basic/team you may use sipgate.de.",
+            notesDe = "SIP-ID (z. B. 1234567t0) als Benutzername & Auth-Benutzername eintragen — nicht die Telefonnummer. Für sipgate basic/team ggf. sipgate.de nutzen. Eingehende DIDs & ausgehende Caller-IDs im E.164-Format ohne + und ohne führende 0 der Vorwahl (z. B. 49613212345); bei Einzelrufnummer DID-Muster einfach leer lassen.",
+            notesEn = "Use your SIP-ID (e.g. 1234567t0) as username & auth username — not your phone number. For sipgate basic/team you may use sipgate.de. Inbound DIDs and outbound Caller IDs use E.164 without + or area-code leading 0 (e.g. 49613212345); leave DID pattern blank for single-number trunks.",
         ),
         ProviderPresetDto(
             id = "easybell",
@@ -71,8 +71,8 @@ object ProviderPresets {
             sendPai = true,
             trustIdInbound = true,
             qualifyFrequency = 60,
-            notesDe = "Trunk-Zugangsdaten aus dem easybell-Kundenportal übernehmen. Rufnummernübermittlung erfolgt über P-Asserted-Identity.",
-            notesEn = "Copy trunk credentials from the easybell portal. Outbound caller ID uses P-Asserted-Identity.",
+            notesDe = "Trunk-Zugangsdaten aus dem easybell-Kundenportal übernehmen. Rufnummern/Caller-IDs ohne Leerzeichen im internationalen Format (z. B. 4930123456 oder +4930123456); ausgehende Caller-ID über P-Asserted-Identity.",
+            notesEn = "Copy trunk credentials from the easybell portal. Phone numbers/Caller IDs use international digits without spaces (e.g. 4930123456 or +4930123456); outbound Caller ID uses P-Asserted-Identity.",
         ),
         ProviderPresetDto(
             id = "1und1",
@@ -88,8 +88,8 @@ object ProviderPresets {
             sendPai = false,
             trustIdInbound = true,
             qualifyFrequency = 60,
-            notesDe = "Rufnummer im Format 49... als Benutzername verwenden und das zugehörige Telefonie-Passwort eintragen.",
-            notesEn = "Use your phone number formatted as 49... as username with the matching telephony password.",
+            notesDe = "Rufnummer im Format 49... (ohne +, ohne führende 0 der Vorwahl, ohne Leerzeichen) als Benutzername verwenden und das zugehörige Telefonie-Passwort eintragen.",
+            notesEn = "Use your phone number formatted as 49... (without +, area-code leading 0, or spaces) as username with the matching telephony password.",
         ),
         ProviderPresetDto(
             id = "fritzbox",

@@ -291,6 +291,7 @@ onMounted(() => {
           <div>
             <label class="pbx-label">{{ t('ivr.fields.number') }}</label>
             <input v-model="form.number" type="text" class="pbx-input font-mono tabular-nums" placeholder="7000" />
+            <p class="pbx-hint">{{ t('common.internalNumberHint', { example: '7000' }) }}</p>
           </div>
         </div>
         <div class="space-y-2">

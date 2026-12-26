@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Plus, Pencil, Trash2, ChevronDown, ChevronUp, Network, RefreshCw } from 'lucide-vue-next'
 import { pbxApi } from '@/api/pbx'
@@ -26,7 +26,11 @@ const drawerOpen = ref(false)
 const editingId = ref<number | null>(null)
 const hasExistingPassword = ref(false)
 const showAdvanced = ref(false)
-const selectedPresetNote = ref('')
+const selectedPresetNote = computed(() => {
+  const preset = presets.value.find((p) => p.id === form.providerPreset)
+  if (!preset) return ''
+  return locale.value === 'de' ? preset.notesDe : preset.notesEn
+})
 
 const form = reactive<TrunkInput>({
   name: '',
@@ -92,14 +96,12 @@ function applyPreset(preset: TrunkPreset): void {
   form.sendPai = preset.sendPai
   form.trustIdInbound = preset.trustIdInbound
   form.qualifyFrequency = preset.qualifyFrequency
-  selectedPresetNote.value = locale.value === 'de' ? preset.notesDe : preset.notesEn
 }
 
 function openCreate(): void {
   editingId.value = null
   hasExistingPassword.value = false
   showAdvanced.value = false
-  selectedPresetNote.value = ''
   Object.assign(form, {
     name: '',
     providerPreset: 'generic',
@@ -130,7 +132,6 @@ function openEdit(trunk: Trunk): void {
   editingId.value = trunk.id
   hasExistingPassword.value = trunk.hasPassword
   showAdvanced.value = false
-  selectedPresetNote.value = ''
   Object.assign(form, {
     name: trunk.name,
     providerPreset: trunk.providerPreset || 'generic',
@@ -326,10 +327,10 @@ onMounted(() => {
               <span class="mt-0.5 block truncate font-mono text-[11px] text-ink-subtle">{{ preset.host || preset.authMode }}</span>
             </button>
           </div>
-          <p v-if="selectedPresetNote" class="mt-2 rounded-lg border border-line bg-subtle px-3 py-2 text-xs text-ink-muted">
-            {{ selectedPresetNote }}
-          </p>
         </div>
+        <p v-if="selectedPresetNote" class="rounded-lg border border-line bg-subtle px-3 py-2 text-xs text-ink-muted">
+          {{ selectedPresetNote }}
+        </p>
 
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
@@ -367,7 +368,13 @@ onMounted(() => {
         <div v-if="form.authMode === 'REGISTRATION'" class="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
             <label class="pbx-label">{{ t('trunks.fields.username') }}</label>
-            <input v-model="form.username" type="text" class="pbx-input font-mono text-xs" />
+            <input
+              v-model="form.username"
+              type="text"
+              class="pbx-input font-mono text-xs"
+              :placeholder="t('trunks.fields.usernamePlaceholder')"
+            />
+            <p class="pbx-hint">{{ t('trunks.fields.usernameHint') }}</p>
           </div>
           <div>
             <label class="pbx-label">{{ t('trunks.fields.authUsername') }}</label>
@@ -409,6 +416,7 @@ onMounted(() => {
               <div>
                 <label class="pbx-label">{{ t('trunks.fields.fromUser') }}</label>
                 <input v-model="form.fromUser" type="text" class="pbx-input font-mono text-xs" />
+                <p class="pbx-hint">{{ t('trunks.fields.fromUserHint') }}</p>
               </div>
               <div>
                 <label class="pbx-label">{{ t('trunks.fields.fromDomain') }}</label>

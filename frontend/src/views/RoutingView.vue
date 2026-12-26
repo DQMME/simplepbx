@@ -436,7 +436,12 @@ onMounted(() => {
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
             <label class="pbx-label">{{ t('routing.inbound.didPattern') }}</label>
-            <input v-model="inboundForm.didPattern" type="text" class="pbx-input font-mono text-xs" />
+            <input
+              v-model="inboundForm.didPattern"
+              type="text"
+              class="pbx-input font-mono text-xs"
+              :placeholder="t('routing.inbound.didPlaceholder')"
+            />
             <p class="pbx-hint">{{ t('routing.inbound.didHint') }}</p>
           </div>
           <div>
@@ -450,7 +455,13 @@ onMounted(() => {
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
             <label class="pbx-label">{{ t('routing.inbound.callerIdPattern') }}</label>
-            <input v-model="inboundForm.cidFilter" type="text" class="pbx-input font-mono text-xs" />
+            <input
+              v-model="inboundForm.cidFilter"
+              type="text"
+              class="pbx-input font-mono text-xs"
+              :placeholder="t('routing.inbound.callerIdPatternPlaceholder')"
+            />
+            <p class="pbx-hint">{{ t('routing.inbound.callerIdPatternHint') }}</p>
           </div>
           <div>
             <label class="pbx-label">{{ t('routing.inbound.cidPrefix') }}</label>
@@ -489,22 +500,41 @@ onMounted(() => {
         </div>
         <div>
           <label class="pbx-label">{{ t('routing.outbound.dialPattern') }}</label>
-          <input v-model="outboundForm.dialPattern" type="text" class="pbx-input font-mono text-xs" required />
+          <input
+            v-model="outboundForm.dialPattern"
+            type="text"
+            class="pbx-input font-mono text-xs"
+            :placeholder="t('routing.outbound.dialPatternPlaceholder')"
+            required
+          />
           <p class="pbx-hint">{{ t('routing.outbound.dialPatternHint') }}</p>
         </div>
-        <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
             <label class="pbx-label">{{ t('routing.outbound.stripDigits') }}</label>
             <input v-model.number="outboundForm.stripDigits" type="number" min="0" max="20" class="pbx-input font-mono tabular-nums" />
+            <p class="pbx-hint">{{ t('routing.outbound.stripDigitsHint') }}</p>
           </div>
           <div>
             <label class="pbx-label">{{ t('routing.outbound.prependDigits') }}</label>
-            <input v-model="outboundForm.prependDigits" type="text" class="pbx-input font-mono tabular-nums" />
+            <input
+              v-model="outboundForm.prependDigits"
+              type="text"
+              class="pbx-input font-mono tabular-nums"
+              :placeholder="t('routing.outbound.prependDigitsPlaceholder')"
+            />
+            <p class="pbx-hint">{{ t('routing.outbound.prependDigitsHint') }}</p>
           </div>
-          <div>
-            <label class="pbx-label">{{ t('routing.outbound.callerIdOverride') }}</label>
-            <input v-model="outboundForm.callerIdOverride" type="text" class="pbx-input font-mono tabular-nums" />
-          </div>
+        </div>
+        <div>
+          <label class="pbx-label">{{ t('routing.outbound.callerIdOverride') }}</label>
+          <input
+            v-model="outboundForm.callerIdOverride"
+            type="text"
+            class="pbx-input font-mono tabular-nums"
+            :placeholder="t('routing.outbound.callerIdOverridePlaceholder')"
+          />
+          <p class="pbx-hint">{{ t('routing.outbound.callerIdOverrideHint') }}</p>
         </div>
         <div>
           <label class="pbx-label">{{ t('routing.outbound.trunkOrder') }}</label>

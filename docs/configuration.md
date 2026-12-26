@@ -63,6 +63,19 @@ Available directly when creating a trunk under **SIP Trunks**:
 | **Generic SIP Registration** | `REGISTRATION` | *(manual)* | `5060` / `udp` |
 | **IP Authentication / Peering** | `IP_AUTH` | *(manual + Match Hosts)* | `5060` / `udp` |
 
+## Phone Number Formats
+
+- **General rules:** Use digits only (optional leading `+`), with **no spaces, hyphens, or slashes**. When using country code `49`, drop the leading `0` of the German area code (e.g. `06132 12345` becomes `49613212345` or `+49613212345` — never `490613212345`).
+- **Internal numbers:** Extensions, ring groups, IVR direct numbers, queues, and conferences are internal 2–10 digit numbers (e.g. `100`, `600`, `7000`, `800`, `900`) — never external phone numbers.
+- **External destinations (`EXTERNAL`):** Forward targets and failover numbers are evaluated through **Outbound Routes**, so they must match an active outbound dial pattern (e.g. `01701234567` for `_0.` or `+491701234567` for `_+.`).
+
+| Carrier | Trunk Username | Inbound DID Format | Outbound Caller ID Format | Outbound Rewrite Example (`06132…`) |
+|---|---|---|---|---|
+| **sipgate** | SIP-ID (e.g. `1234567t0`), *not* phone number | `49613212345` *(or blank for single-number trunks)* | `49613212345` (E.164 without `+`) | Pattern `_0.`, strip `1`, prepend `49` → `496132…` |
+| **Deutsche Telekom** | Trunk ID or `+49…` | `+49613212345` *(or blank for catch-all)* | `+49613212345` | Pattern `_0.`, strip `1`, prepend `49` *(or match carrier spec)* |
+| **easybell** | Portal trunk username | `49613212345` or `+49613212345` | `49613212345` or `+49613212345` | Pattern `_0.`, strip `1`, prepend `49` |
+| **1&1** | `49613212345` | `49613212345` *(or blank for catch-all)* | `49613212345` | Pattern `_0.`, strip `1`, prepend `49` |
+
 ## Feature Codes & Reserved Numbers
 
 | Code | Action |

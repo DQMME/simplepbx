@@ -245,6 +245,7 @@ onMounted(() => {
           <div>
             <label class="pbx-label">{{ t('ringGroups.fields.number') }}</label>
             <input v-model="form.number" type="text" class="pbx-input font-mono tabular-nums" placeholder="600" required />
+            <p class="pbx-hint">{{ t('common.internalNumberHint', { example: '600' }) }}</p>
           </div>
           <div class="sm:col-span-2">
             <label class="pbx-label">{{ t('ringGroups.fields.name') }}</label>

@@ -440,6 +440,7 @@ onMounted(() => {
             <div>
               <label class="pbx-label">{{ t('extensions.fields.number') }}</label>
               <input v-model="form.number" type="text" class="pbx-input font-mono tabular-nums" placeholder="100" required />
+              <p class="pbx-hint">{{ t('extensions.fields.numberHint') }}</p>
             </div>
             <div>
               <label class="pbx-label">{{ t('extensions.fields.name') }}</label>
@@ -494,19 +495,26 @@ onMounted(() => {
             <p v-if="editingId != null && hasExistingPassword" class="pbx-hint">{{ t('extensions.fields.sipPasswordHint') }}</p>
           </div>
 
-          <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label class="pbx-label">{{ t('extensions.fields.callerIdName') }}</label>
               <input v-model="form.callerIdName" type="text" class="pbx-input" />
             </div>
             <div>
-              <label class="pbx-label">{{ t('extensions.fields.callerIdNumber') }}</label>
-              <input v-model="form.callerIdNumber" type="text" class="pbx-input font-mono tabular-nums" />
-            </div>
-            <div>
               <label class="pbx-label">{{ t('extensions.fields.noAnswerTimeout') }}</label>
               <input v-model.number="form.ringTimeout" type="number" min="5" max="120" class="pbx-input font-mono tabular-nums" />
             </div>
+          </div>
+
+          <div>
+            <label class="pbx-label">{{ t('extensions.fields.callerIdNumber') }}</label>
+            <input
+              v-model="form.callerIdNumber"
+              type="text"
+              class="pbx-input font-mono tabular-nums"
+              :placeholder="t('extensions.fields.callerIdNumberPlaceholder')"
+            />
+            <p class="pbx-hint">{{ t('extensions.fields.callerIdNumberHint') }}</p>
           </div>
 
           <label class="flex items-center gap-2.5 text-sm text-ink">

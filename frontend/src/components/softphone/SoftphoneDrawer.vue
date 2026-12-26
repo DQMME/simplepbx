@@ -237,6 +237,9 @@ function onSubmitCall(): void {
           </button>
         </div>
       </form>
+      <p class="-mt-3 text-xs text-ink-subtle">
+        {{ t('softphone.dialHint') }}
+      </p>
 
       <!-- Keypad grid -->
       <div class="grid grid-cols-3 gap-2">
