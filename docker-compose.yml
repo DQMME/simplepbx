@@ -1,0 +1,95 @@
+services:
+  asterisk:
+    build: ./docker/asterisk
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    pids_limit: 512
+    mem_limit: 1g
+    environment:
+      ASTERISK_AMI_USER: ${ASTERISK_AMI_USER:-simplepbx}
+      ASTERISK_AMI_SECRET: ${ASTERISK_AMI_SECRET:?ASTERISK_AMI_SECRET must be set}
+      AMI_BIND_ADDR: ${AMI_BIND_ADDR:-0.0.0.0}
+      ASTERISK_AMI_PERMIT: ${ASTERISK_AMI_PERMIT:-127.0.0.1/255.255.255.255,10.0.0.0/255.0.0.0,172.16.0.0/255.240.0.0,192.168.0.0/255.255.0.0}
+      ASTERISK_CERT_CN: ${ASTERISK_CERT_CN:-simplepbx.local}
+      TZ: ${TZ:-Europe/Berlin}
+    ports:
+      - "5060:5060/udp"
+      - "5060:5060/tcp"
+      - "5061:5061/tcp"
+      - "10000-10199:10000-10199/udp"
+      # Ports 5038 (AMI), 8088 (Asterisk HTTP), and 8089 (Asterisk HTTPS) are NOT published to the host.
+    volumes:
+      - asterisk-simplepbx-conf:/etc/asterisk/simplepbx
+      - asterisk-keys:/etc/asterisk/keys
+      - asterisk-sounds-custom:/var/lib/asterisk/sounds/custom
+      - asterisk-moh:/var/lib/asterisk/moh
+      - asterisk-voicemail:/var/spool/asterisk/voicemail
+    healthcheck:
+      test: ["CMD-SHELL", "asterisk -rx 'core show uptime' || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  simplepbx:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      asterisk:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 256
+    mem_limit: 1g
+    ports:
+      - "${SIMPLEPBX_BIND_ADDR:-127.0.0.1}:${SIMPLEPBX_PORT:-8080}:8080"
+    environment:
+      SIMPLEPBX_PORT: "8080"
+      SIMPLEPBX_DATA_DIR: /data
+      SIMPLEPBX_ASTERISK_CONF_DIR: /etc/asterisk/simplepbx
+      SIMPLEPBX_SOUNDS_DIR: /var/lib/asterisk/sounds/custom
+      SIMPLEPBX_MOH_DIR: /var/lib/asterisk/moh
+      SIMPLEPBX_VOICEMAIL_DIR: /var/spool/asterisk/voicemail
+      SIMPLEPBX_JWT_SECRET: ${SIMPLEPBX_JWT_SECRET:-}
+      SIMPLEPBX_COOKIE_SECURE: ${SIMPLEPBX_COOKIE_SECURE:-false}
+      SIMPLEPBX_PUBLIC_ORIGINS: ${SIMPLEPBX_PUBLIC_ORIGINS:-}
+      SIMPLEPBX_SETUP_TOKEN: ${SIMPLEPBX_SETUP_TOKEN:-}
+      SIMPLEPBX_TRUSTED_PROXIES: ${SIMPLEPBX_TRUSTED_PROXIES:-}
+      ASTERISK_AMI_HOST: asterisk
+      ASTERISK_AMI_PORT: "5038"
+      ASTERISK_AMI_USER: ${ASTERISK_AMI_USER:-simplepbx}
+      ASTERISK_AMI_SECRET: ${ASTERISK_AMI_SECRET:?ASTERISK_AMI_SECRET must be set}
+      ASTERISK_HTTP_HOST: asterisk
+      ASTERISK_HTTP_PORT: "8088"
+      TZ: ${TZ:-Europe/Berlin}
+    volumes:
+      - simplepbx-data:/data
+      - asterisk-simplepbx-conf:/etc/asterisk/simplepbx
+      - asterisk-sounds-custom:/var/lib/asterisk/sounds/custom
+      - asterisk-moh:/var/lib/asterisk/moh
+      - asterisk-voicemail:/var/spool/asterisk/voicemail
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/api/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+volumes:
+  simplepbx-data:
+  asterisk-simplepbx-conf:
+  asterisk-keys:
+  asterisk-sounds-custom:
+  asterisk-moh:
+  asterisk-voicemail:

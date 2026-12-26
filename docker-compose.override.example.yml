@@ -1,0 +1,25 @@
+# Example override for production Linux hosts with direct LAN or public IP access.
+# Copy to docker-compose.override.yml to avoid NAT/conntrack issues with large SIP/RTP port ranges.
+#
+# SECURITY WARNING: With network_mode: host, Asterisk ports 5038 (AMI), 8088 (HTTP/WS), and
+# 8089 (HTTPS/WSS) bind on the host network stack unless restricted by a host firewall
+# (nftables/ufw/iptables). AMI is restricted to loopback below; firewall TCP 8088 and 8089
+# to loopback/reverse-proxy only (do not expose them directly to the internet).
+
+services:
+  asterisk:
+    network_mode: host
+    ports: !reset []
+    environment:
+      AMI_BIND_ADDR: 127.0.0.1
+      ASTERISK_AMI_PERMIT: 127.0.0.1/255.255.255.255
+
+  simplepbx:
+    network_mode: host
+    ports: !reset []
+    environment:
+      SIMPLEPBX_PORT: ${SIMPLEPBX_PORT:-8080}
+      ASTERISK_AMI_HOST: 127.0.0.1
+      ASTERISK_HTTP_HOST: 127.0.0.1
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:$${SIMPLEPBX_PORT}/api/health || exit 1"]
