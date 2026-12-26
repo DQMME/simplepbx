@@ -1,0 +1,125 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - "feat/**"
+  pull_request:
+    branches:
+      - main
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  backend:
+    name: Backend (Kotlin / Ktor)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Test and build fat JAR
+        run: ./gradlew test buildFatJar --no-daemon
+
+  frontend:
+    name: Frontend (Vue 3 / TypeScript)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type-check
+        run: npm run type-check
+
+      - name: Unit tests
+        run: npm run test:unit
+
+      - name: Production build
+        run: npm run build
+
+  sandbox-e2e:
+    name: Live SIP Sandbox E2E (Asterisk 22)
+    needs: [backend, frontend]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Generate ephemeral sandbox secrets
+        run: |
+          set -eu
+          for var in ASTERISK_AMI_SECRET MOCK_TRUNK_SECRET MOCK_AMI_SECRET SIMPLEPBX_JWT_SECRET; do
+            val="$(openssl rand -hex 32)"
+            echo "::add-mask::${val}"
+            echo "${var}=${val}" >> "${GITHUB_ENV}"
+          done
+
+      - name: Build and start sandbox stack
+        run: |
+          set -eu
+          docker compose -p simplepbx-ci \
+            -f docker-compose.yml \
+            -f docker-compose.sandbox.yml \
+            --profile runner \
+            up -d --build --wait asterisk mock-sip-provider simplepbx
+
+      - name: Run 14-scenario live SIP E2E suite
+        run: |
+          set -eu
+          docker compose -p simplepbx-ci \
+            -f docker-compose.yml \
+            -f docker-compose.sandbox.yml \
+            --profile runner \
+            run --rm --build sip-sandbox-runner
+
+      - name: Dump container logs on failure
+        if: failure()
+        run: |
+          echo "=== simplepbx ==="
+          docker compose -p simplepbx-ci -f docker-compose.yml -f docker-compose.sandbox.yml logs simplepbx || true
+          echo "=== asterisk ==="
+          docker compose -p simplepbx-ci -f docker-compose.yml -f docker-compose.sandbox.yml logs asterisk || true
+          echo "=== mock-sip-provider ==="
+          docker compose -p simplepbx-ci -f docker-compose.yml -f docker-compose.sandbox.yml logs mock-sip-provider || true
+
+      - name: Tear down sandbox stack
+        if: always()
+        run: |
+          docker compose -p simplepbx-ci \
+            -f docker-compose.yml \
+            -f docker-compose.sandbox.yml \
+            --profile runner \
+            down -v --remove-orphans || true
