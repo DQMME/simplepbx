@@ -8,7 +8,6 @@ import {
   Save,
   ShieldAlert,
   ShieldCheck,
-  Terminal,
   Trash2,
 } from 'lucide-vue-next'
 import { pbxApi } from '@/api/pbx'
@@ -663,25 +662,5 @@ onUnmounted(() => {
         </button>
       </div>
     </form>
-
-    <!-- Live Log Viewer -->
-    <section class="pbx-card overflow-hidden">
-      <div class="flex items-center justify-between border-b border-line px-4 py-2.5">
-        <div class="flex items-center gap-2 text-xs font-semibold text-ink">
-          <Terminal class="h-3.5 w-3.5 shrink-0 text-ink-subtle" />
-          {{ t('settings.tls.logs.title') }}
-        </div>
-        <button type="button" class="pbx-btn pbx-btn-ghost h-7 px-2 text-xs" @click="loadStatus(true)">
-          <RefreshCw class="h-3 w-3 shrink-0" />
-          {{ t('common.refresh') }}
-        </button>
-      </div>
-      <div class="max-h-72 overflow-auto bg-zinc-950 p-4 font-mono text-[11px] leading-5 text-zinc-100">
-        <template v-if="overview?.recentLogs.length">
-          <div v-for="(line, i) in overview.recentLogs" :key="i" class="whitespace-pre-wrap break-all">{{ line }}</div>
-        </template>
-        <p v-else class="text-zinc-500">{{ t('settings.tls.logs.empty') }}</p>
-      </div>
-    </section>
   </div>
 </template>

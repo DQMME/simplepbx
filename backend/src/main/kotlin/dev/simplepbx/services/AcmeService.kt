@@ -106,12 +106,10 @@ class AcmeService(
         val (dto, _) = loadConfigAndCredentials()
         val cert = withContext(Dispatchers.IO) { readCertificateInfo(config.asteriskKeysDir.resolve("asterisk.pem")) }
         val worker = withContext(Dispatchers.IO) { readWorkerStatus() }
-        val logs = withContext(Dispatchers.IO) { readRecentLogs() }
         return AcmeOverviewDto(
             config = dto,
             certificate = cert,
             worker = worker,
-            recentLogs = logs,
         )
     }
 
@@ -349,14 +347,6 @@ class AcmeService(
         )
     }
 
-    private fun readRecentLogs(): List<String> {
-        val logFile = config.acmeStateDir.resolve("acme.log")
-        if (!Files.isRegularFile(logFile, LinkOption.NOFOLLOW_LINKS)) return emptyList()
-        return runCatching {
-            Files.readAllLines(logFile, StandardCharsets.UTF_8).takeLast(MAX_LOG_LINES)
-        }.getOrElse { emptyList() }
-    }
-
     private inline fun <reified T> readJsonFile(path: Path): T? {
         if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) return null
         return runCatching {
@@ -453,7 +443,6 @@ class AcmeService(
         private const val MAX_DNS_SLEEP_SECONDS = 900
         private const val MAX_CREDENTIAL_VALUE_LEN = 512
         private const val HEARTBEAT_STALE_SECONDS = 90L
-        private const val MAX_LOG_LINES = 120
         private val ALLOWED_CA_SERVERS = setOf("letsencrypt", "zerossl", "buypass")
         private val ALLOWED_ACTIONS = setOf("issue", "renew", "force_renew")
         private val DNS_HOOK_REGEX = Regex("^dns_[A-Za-z0-9_]{1,40}$")

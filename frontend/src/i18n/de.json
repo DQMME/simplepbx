@@ -808,10 +808,6 @@
         "issueNow": "Zertifikat anfordern",
         "renewNow": "Jetzt erneuern",
         "triggered": "Auftrag an ACME-Container gesendet."
-      },
-      "logs": {
-        "title": "ACME-Protokoll (Passwörter/Tokens geschwärzt)",
-        "empty": "Noch keine ACME-Ausführung protokolliert."
       }
     },
     "config": {

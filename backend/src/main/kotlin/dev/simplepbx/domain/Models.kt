@@ -1062,5 +1062,4 @@ data class AcmeOverviewDto(
     val config: AcmeConfigDto,
     val certificate: TlsCertificateInfoDto,
     val worker: AcmeWorkerStatusDto,
-    val recentLogs: List<String> = emptyList(),
 )

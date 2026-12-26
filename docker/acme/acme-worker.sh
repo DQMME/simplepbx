@@ -14,12 +14,10 @@ CONFIG_FILE="${STATE_DIR}/config.json"
 REQUEST_FILE="${STATE_DIR}/request.json"
 STATUS_FILE="${STATE_DIR}/status.json"
 HEARTBEAT_FILE="${STATE_DIR}/heartbeat.json"
-LOG_FILE="${STATE_DIR}/acme.log"
 DISABLED_MARKER="/tmp/acme-disabled"
 POLL_INTERVAL=3
 HEARTBEAT_INTERVAL=15
 AUTO_RENEW_INTERVAL=43200
-MAX_LOG_LINES=200
 
 RUNNING=1
 SLEEP_PID=""
@@ -197,31 +195,9 @@ validate_env_key() {
     return 0
 }
 
-init_run_log() {
-    check_not_symlink "${LOG_FILE}" || return 1
-    tmp_log="$(mktemp "${STATE_DIR}/.log.XXXXXX")"
-    : > "${tmp_log}"
-    chown root:"${ASTERISK_GID}" "${tmp_log}" 2>/dev/null || true
-    chmod 644 "${tmp_log}"
-    mv "${tmp_log}" "${LOG_FILE}"
-}
-
-trim_run_log() {
-    check_not_symlink "${LOG_FILE}" || return 0
-    [ -f "${LOG_FILE}" ] || return 0
-    tmp_log="$(mktemp "${STATE_DIR}/.log.XXXXXX")"
-    tail -n "${MAX_LOG_LINES}" "${LOG_FILE}" > "${tmp_log}" 2>/dev/null || true
-    chown root:"${ASTERISK_GID}" "${tmp_log}" 2>/dev/null || true
-    chmod 644 "${tmp_log}"
-    mv "${tmp_log}" "${LOG_FILE}"
-}
-
-log_both() {
+log_run() {
     msg="$1"
     printf '%s\n' "${msg}"
-    if [ -f "${LOG_FILE}" ] && [ ! -L "${LOG_FILE}" ]; then
-        printf '%s\n' "${msg}" >> "${LOG_FILE}" 2>/dev/null || true
-    fi
     if [ -n "${raw_log:-}" ] && [ -f "${raw_log}" ]; then
         printf '%s\n' "${msg}" >> "${raw_log}" 2>/dev/null || true
     fi
@@ -236,7 +212,7 @@ stream_env_cmd() {
     rm -f "${s_fifo}"
     mkfifo -m 600 "${s_fifo}"
 
-    awk -v sfile="${s_secrets_file}" -v logfile="${LOG_FILE}" -v rawfile="${s_raw_log}" '
+    awk -v sfile="${s_secrets_file}" -v rawfile="${s_raw_log}" '
         BEGIN {
             n = 0
             if (sfile != "") {
@@ -260,17 +236,12 @@ stream_env_cmd() {
             }
             print out
             fflush()
-            if (logfile != "") {
-                print out >> logfile
-                fflush(logfile)
-            }
             if (rawfile != "") {
                 print out >> rawfile
                 fflush(rawfile)
             }
         }
         END {
-            if (logfile != "") close(logfile)
             if (rawfile != "") close(rawfile)
         }
     ' < "${s_fifo}" &
@@ -312,14 +283,14 @@ verify_and_install_cert() {
     fi
 
     [ -s "${stage_cert}" ] && [ -s "${stage_key}" ] || {
-        log_both "ERROR: Installed certificate or key file is empty"
+        log_run "ERROR: Installed certificate or key file is empty"
         return 1
     }
 
     pub_cert="$(openssl x509 -in "${stage_cert}" -pubkey -noout 2>/dev/null || true)"
     pub_key="$(openssl pkey -in "${stage_key}" -pubout 2>/dev/null || true)"
     if [ -z "${pub_cert}" ] || [ "${pub_cert}" != "${pub_key}" ]; then
-        log_both "ERROR: Certificate public key does not match private key"
+        log_run "ERROR: Certificate public key does not match private key"
         return 1
     fi
 
@@ -349,8 +320,7 @@ run_acme_action() {
     raw_log=""
 
     if [ ! -f "${CONFIG_FILE}" ] || [ -L "${CONFIG_FILE}" ]; then
-        init_run_log || true
-        log_both "[${run_at}] ACME error (${action}): Missing or invalid config.json"
+        log_run "[${run_at}] ACME error (${action}): Missing or invalid config.json"
         write_status "error" "${action}" "${run_at}" "${LAST_SUCCESS_AT}" "" "" "false" "false" "Missing or invalid config.json"
         return 1
     fi
@@ -368,14 +338,12 @@ run_acme_action() {
     fi
 
     if ! validate_domain "${domain}"; then
-        init_run_log || true
-        log_both "[${run_at}] ACME error (${action}): Invalid domain name"
+        log_run "[${run_at}] ACME error (${action}): Invalid domain name"
         write_status "error" "${action}" "${run_at}" "${LAST_SUCCESS_AT}" "${domain}" "${dns_hook}" "${staging}" "false" "Invalid domain name"
         return 1
     fi
     if ! validate_hook "${dns_hook}"; then
-        init_run_log || true
-        log_both "[${run_at}] ACME error (${action}): Invalid or unsupported DNS hook: ${dns_hook}"
+        log_run "[${run_at}] ACME error (${action}): Invalid or unsupported DNS hook: ${dns_hook}"
         write_status "error" "${action}" "${run_at}" "${LAST_SUCCESS_AT}" "${domain}" "${dns_hook}" "${staging}" "false" "Invalid or unsupported DNS hook: ${dns_hook}"
         return 1
     fi
@@ -394,8 +362,7 @@ run_acme_action() {
             zerossl) server_arg="zerossl" ;;
             buypass) server_arg="buypass" ;;
             *)
-                init_run_log || true
-                log_both "[${run_at}] ACME error (${action}): Unsupported CA server: ${ca_raw}"
+                log_run "[${run_at}] ACME error (${action}): Unsupported CA server: ${ca_raw}"
                 write_status "error" "${action}" "${run_at}" "${LAST_SUCCESS_AT}" "${domain}" "${dns_hook}" "${staging}" "false" "Unsupported CA server: ${ca_raw}"
                 return 1
                 ;;
@@ -410,7 +377,6 @@ run_acme_action() {
     extra_file="${work_tmp}/extra.txt"
     : > "${raw_log}"
     : > "${secrets_file}"
-    init_run_log || true
 
     cleanup_run() {
         rm -rf "${work_tmp}"
@@ -432,7 +398,7 @@ run_acme_action() {
     hb_pid=$!
     write_status "running" "${action}" "${run_at}" "${LAST_SUCCESS_AT}" "${domain}" "${dns_hook}" "${staging}" "false" ""
 
-    log_both "[${run_at}] Starting ACME action=${action} domain=${domain} hook=${dns_hook} server=${server_arg} dnsSleep=${dns_sleep}s"
+    log_run "[${run_at}] Starting ACME action=${action} domain=${domain} hook=${dns_hook} server=${server_arg} dnsSleep=${dns_sleep}s"
 
     # Prepare clean env -i argument list without shell eval.
     set -- \
@@ -446,7 +412,7 @@ run_acme_action() {
     while IFS= read -r cred_key; do
         [ -n "${cred_key}" ] || continue
         if ! validate_env_key "${cred_key}"; then
-            log_both "ERROR: Skipping invalid or disallowed credential key: ${cred_key}"
+            log_run "ERROR: Skipping invalid or disallowed credential key: ${cred_key}"
             continue
         fi
         cred_val="$(jq -r --arg k "${cred_key}" '.credentials[$k] // ""' "${CONFIG_FILE}" 2>/dev/null | tr -d '\r\n')"
@@ -465,8 +431,7 @@ run_acme_action() {
         set -e
         if [ "${rc}" -ne 0 ]; then
             err_msg="Renewal cron exited with code ${rc}"
-            log_both "[$(now_iso)] ACME action=${action} failed (exit=${rc}): ${err_msg}"
-            trim_run_log
+            log_run "[$(now_iso)] ACME action=${action} failed (exit=${rc}): ${err_msg}"
             write_status "error" "${action}" "${run_at}" "${LAST_SUCCESS_AT}" "${domain}" "${dns_hook}" "${staging}" "false" "${err_msg}"
             cleanup_run
             write_heartbeat false
@@ -477,15 +442,13 @@ run_acme_action() {
             if [ "${before_fp}" != "${after_fp}" ] || [ -z "${LAST_SUCCESS_AT}" ]; then
                 LAST_SUCCESS_AT="$(now_iso)"
             fi
-            log_both "[$(now_iso)] ACME renewal cron completed cleanly for ${domain}"
-            trim_run_log
+            log_run "[$(now_iso)] ACME renewal cron completed cleanly for ${domain}"
             write_status "success" "${action}" "${run_at}" "${LAST_SUCCESS_AT}" "${domain}" "${dns_hook}" "${staging}" "true" ""
             cleanup_run
             write_heartbeat false
             return 0
         else
-            log_both "[$(now_iso)] ACME action=${action} failed: Certificate install or key verification failed"
-            trim_run_log
+            log_run "[$(now_iso)] ACME action=${action} failed: Certificate install or key verification failed"
             write_status "error" "${action}" "${run_at}" "${LAST_SUCCESS_AT}" "${domain}" "${dns_hook}" "${staging}" "false" "Certificate install or key verification failed"
             cleanup_run
             write_heartbeat false
@@ -520,7 +483,7 @@ run_acme_action() {
         if validate_domain "${extra_dom}"; then
             set -- "$@" -d "${extra_dom}"
         else
-            log_both "ERROR: Skipping invalid extra domain: ${extra_dom}"
+            log_run "ERROR: Skipping invalid extra domain: ${extra_dom}"
         fi
     done < "${extra_file}"
 
@@ -542,7 +505,7 @@ run_acme_action() {
 
     # acme.sh exit code 2 means certificate is valid and skipped renewal (not an error).
     if [ "${rc}" -eq 2 ]; then
-        log_both "[$(now_iso)] Certificate is still valid; acme.sh skipped renewal (exit=2)"
+        log_run "[$(now_iso)] Certificate is still valid; acme.sh skipped renewal (exit=2)"
     elif [ "${rc}" -ne 0 ]; then
         err_msg="$(tail -n 30 "${raw_log}" \
             | grep -E 'Error|error|invalid|denied|fail|Unauthorized|No Credentials|cannot be managed|not found|timed out' \
@@ -561,8 +524,7 @@ run_acme_action() {
             BEGIN { n=0; if (sfile!="") { while ((getline line < sfile) > 0) { sub(/\r$/, "", line); if (length(line)>=4) secrets[++n]=line } close(sfile) } }
             { out=$0; for (i=1;i<=n;i++) { s=secrets[i]; sl=length(s); while ((p=index(out,s))>0) out=substr(out,1,p-1)"***REDACTED***"substr(out,p+sl) } print out }
         ' "${work_tmp}/err.raw" | head -n 1)"
-        log_both "[$(now_iso)] ACME action=${action} failed (exit=${rc}): ${safe_err}"
-        trim_run_log
+        log_run "[$(now_iso)] ACME action=${action} failed (exit=${rc}): ${safe_err}"
         write_status "error" "${action}" "${run_at}" "${LAST_SUCCESS_AT}" "${domain}" "${dns_hook}" "${staging}" "false" "${safe_err}"
         cleanup_run
         write_heartbeat false
@@ -571,15 +533,13 @@ run_acme_action() {
 
     if verify_and_install_cert "${domain}" "${work_tmp}" "${raw_log}" "${secrets_file}"; then
         LAST_SUCCESS_AT="$(now_iso)"
-        log_both "[$(now_iso)] Certificate installed cleanly to ${CERT_FILE}"
-        trim_run_log
+        log_run "[$(now_iso)] Certificate installed cleanly to ${CERT_FILE}"
         write_status "success" "${action}" "${run_at}" "${LAST_SUCCESS_AT}" "${domain}" "${dns_hook}" "${staging}" "true" ""
         cleanup_run
         write_heartbeat false
         return 0
     else
-        log_both "[$(now_iso)] ACME action=${action} failed: Certificate install or key verification failed"
-        trim_run_log
+        log_run "[$(now_iso)] ACME action=${action} failed: Certificate install or key verification failed"
         write_status "error" "${action}" "${run_at}" "${LAST_SUCCESS_AT}" "${domain}" "${dns_hook}" "${staging}" "false" "Certificate install or key verification failed"
         cleanup_run
         write_heartbeat false

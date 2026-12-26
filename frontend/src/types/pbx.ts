@@ -861,5 +861,4 @@ export interface AcmeOverview {
   config: AcmeConfig
   certificate: TlsCertificateInfo
   worker: AcmeWorkerStatus
-  recentLogs: string[]
 }

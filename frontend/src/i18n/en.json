@@ -808,10 +808,6 @@
         "issueNow": "Issue Certificate",
         "renewNow": "Renew Now",
         "triggered": "Request queued for the ACME container."
-      },
-      "logs": {
-        "title": "ACME Log (tokens/secrets redacted)",
-        "empty": "No ACME runs logged yet."
       }
     },
     "config": {
