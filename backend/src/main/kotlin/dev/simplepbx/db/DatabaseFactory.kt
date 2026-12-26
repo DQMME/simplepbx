@@ -1,0 +1,151 @@
+package dev.simplepbx.db
+
+import com.zaxxer.hikari.HikariConfig
+import com.zaxxer.hikari.HikariDataSource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.jetbrains.exposed.v1.jdbc.Database
+import org.jetbrains.exposed.v1.jdbc.SchemaUtils
+import org.jetbrains.exposed.v1.jdbc.insert
+import org.jetbrains.exposed.v1.jdbc.selectAll
+import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import org.slf4j.LoggerFactory
+import java.io.Closeable
+import java.nio.file.Files
+import java.nio.file.Path
+
+class DatabaseFactory(val dbFile: Path) : Closeable {
+    private val logger = LoggerFactory.getLogger(DatabaseFactory::class.java)
+    private val lock = Any()
+
+    @Volatile
+    private var dataSource: HikariDataSource? = null
+
+    @Volatile
+    private var database: Database? = null
+
+    fun init() {
+        synchronized(lock) {
+            closeInternal()
+            dbFile.parent?.let { Files.createDirectories(it) }
+            val config = HikariConfig().apply {
+                jdbcUrl = "jdbc:sqlite:${dbFile.toAbsolutePath().normalize()}"
+                driverClassName = "org.sqlite.JDBC"
+                maximumPoolSize = 1
+                minimumIdle = 1
+                poolName = "simplepbx-sqlite"
+                // Execute SQLite PRAGMAs on connection creation via sqlite-jdbc properties + init SQL
+                addDataSourceProperty("journal_mode", "WAL")
+                addDataSourceProperty("foreign_keys", "true")
+                addDataSourceProperty("busy_timeout", "5000")
+                connectionTestQuery = "SELECT 1"
+            }
+            val ds = HikariDataSource(config)
+            ds.connection.use { conn ->
+                conn.createStatement().use { stmt ->
+                    stmt.execute("PRAGMA journal_mode=WAL;")
+                    stmt.execute("PRAGMA foreign_keys=ON;")
+                    stmt.execute("PRAGMA busy_timeout=5000;")
+                }
+            }
+            val db = Database.connect(ds)
+            dataSource = ds
+            database = db
+
+            transaction(db) {
+                SchemaUtils.create(*AllTables)
+            }
+            ensureMigrations(ds)
+            transaction(db) {
+                seedDefaults()
+            }
+            logger.info("SQLite database initialized at {}", dbFile)
+        }
+    }
+
+    private fun ensureMigrations(ds: HikariDataSource) {
+        // Safely add token_version column for existing databases created before SEC-03
+        val hasTokenVersion = ds.connection.use { conn ->
+            conn.createStatement().use { stmt ->
+                stmt.executeQuery("PRAGMA table_info(admin_users);").use { rs ->
+                    var found = false
+                    while (rs.next()) {
+                        if (rs.getString("name").equals("token_version", ignoreCase = true)) {
+                            found = true
+                        }
+                    }
+                    found
+                }
+            }
+        }
+        if (!hasTokenVersion) {
+            ds.connection.use { conn ->
+                conn.createStatement().use { stmt ->
+                    stmt.execute("ALTER TABLE admin_users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 1;")
+                }
+            }
+            logger.info("Migrated admin_users: added token_version column")
+        }
+    }
+
+    private fun seedDefaults() {
+        if (SystemSettingsTable.selectAll().empty()) {
+            SystemSettingsTable.insert {
+                it[id] = 1
+                it[sipUdpPort] = 5060
+                it[sipTcpPort] = 5060
+                it[rtpStart] = 10000
+                it[rtpEnd] = 10199
+                it[localNets] = "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+                it[externalIp] = ""
+                it[stunServer] = "stun.l.google.com:19302"
+                it[pbxDomain] = ""
+                it[autoApply] = true
+                it[configDirty] = true
+                it[lastAppliedAt] = null
+                it[timezone] = "Europe/Berlin"
+            }
+        }
+        if (MohClassesTable.selectAll().empty()) {
+            MohClassesTable.insert {
+                it[name] = "default"
+                it[mode] = "files"
+            }
+        }
+    }
+
+    fun currentDatabase(): Database = synchronized(lock) {
+        database ?: throw IllegalStateException("Database is not initialized")
+    }
+
+    fun <T> tx(block: () -> T): T = transaction(currentDatabase()) { block() }
+
+    fun <T> withAutoCommitConnection(block: (java.sql.Connection) -> T): T {
+        val ds = synchronized(lock) { dataSource ?: throw IllegalStateException("Database is not initialized") }
+        return ds.connection.use { conn ->
+            val prev = conn.autoCommit
+            conn.autoCommit = true
+            try {
+                block(conn)
+            } finally {
+                runCatching { conn.autoCommit = prev }
+            }
+        }
+    }
+
+    suspend fun <T> dbQuery(block: () -> T): T = withContext(Dispatchers.IO) {
+        transaction(currentDatabase()) { block() }
+    }
+
+    private fun closeInternal() {
+        runCatching { dataSource?.close() }
+        dataSource = null
+        database = null
+    }
+
+    override fun close() {
+        synchronized(lock) {
+            closeInternal()
+        }
+    }
+}
