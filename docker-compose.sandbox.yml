@@ -1,0 +1,46 @@
+services:
+  simplepbx:
+    environment:
+      SIMPLEPBX_COOKIE_SECURE: "false"
+      ASTERISK_AMI_ENABLED: "true"
+      SIMPLEPBX_RATE_LIMIT_MAX: "10"
+
+  mock-sip-provider:
+    build: ./sandbox/mock-provider
+    restart: unless-stopped
+    environment:
+      MOCK_TRUNK_USER: ${MOCK_TRUNK_USER:-mocktrunk}
+      MOCK_TRUNK_SECRET: ${MOCK_TRUNK_SECRET:?MOCK_TRUNK_SECRET must be set}
+      ASTERISK_AMI_USER: mockami
+      ASTERISK_AMI_SECRET: ${MOCK_AMI_SECRET:?MOCK_AMI_SECRET must be set}
+      SIMPLEPBX_ASTERISK_HOST: asterisk
+      SIMPLEPBX_ASTERISK_PORT: "5060"
+      TZ: ${TZ:-Europe/Berlin}
+    healthcheck:
+      test: ["CMD-SHELL", "asterisk -rx 'core show uptime' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  sip-sandbox-runner:
+    build: ./sandbox/runner
+    profiles: ["runner"]
+    depends_on:
+      simplepbx:
+        condition: service_healthy
+      asterisk:
+        condition: service_healthy
+      mock-sip-provider:
+        condition: service_healthy
+    environment:
+      SIMPLEPBX_URL: http://simplepbx:8080
+      SIMPLEPBX_ADMIN_USER: ${SIMPLEPBX_ADMIN_USER:-admin}
+      SIMPLEPBX_ADMIN_PASSWORD: ${SIMPLEPBX_ADMIN_PASSWORD:-}
+      ASTERISK_HOST: asterisk
+      ASTERISK_SIP_PORT: "5060"
+      MOCK_PROVIDER_HOST: mock-sip-provider
+      MOCK_TRUNK_USER: ${MOCK_TRUNK_USER:-mocktrunk}
+      MOCK_TRUNK_SECRET: ${MOCK_TRUNK_SECRET:?MOCK_TRUNK_SECRET must be set}
+      MOCK_AMI_USER: mockami
+      MOCK_AMI_SECRET: ${MOCK_AMI_SECRET:?MOCK_AMI_SECRET must be set}
