@@ -34,7 +34,7 @@ SIMPLEPBX_PUBLIC_ORIGINS=https://pbx.example.com
 SIMPLEPBX_SETUP_TOKEN=<random-bootstrap-token>
 ```
 
-> **Note:** `SIMPLEPBX_TRUST_FORWARDED_HEADERS` is not mapped in the default `docker-compose.yml` — add it explicitly to the `simplepbx` service `environment:` block when running behind a reverse proxy.
+> **Note:** Set `SIMPLEPBX_TRUST_FORWARDED_HEADERS=true` in `.env` (or your Dokploy environment settings) when running behind a reverse proxy so `X-Forwarded-Proto` and `X-Forwarded-For` are honored.
 
 ### Dokploy Compose Example
 

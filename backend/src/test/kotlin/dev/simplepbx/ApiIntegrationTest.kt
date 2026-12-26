@@ -500,6 +500,63 @@ class ApiIntegrationTest {
         assertEquals(HttpStatusCode.TooManyRequests, req3.status)
     }
 
+    @Test
+    fun `serves SPA static assets with correct MIME types and falls back to index for client routes`() = testApplication {
+        val cfg = testConfig()
+        application {
+            configureSimplePbx(cfg, NoopAmiGateway())
+        }
+
+        val indexRes = client.get("/")
+        assertEquals(HttpStatusCode.OK, indexRes.status)
+        assertTrue(indexRes.headers["Content-Type"]?.contains("text/html", ignoreCase = true) == true)
+        assertTrue(indexRes.bodyAsText().contains("SimplePBX Test"))
+
+        val themeRes = client.get("/theme-init.js")
+        assertEquals(HttpStatusCode.OK, themeRes.status)
+        assertTrue(
+            themeRes.headers["Content-Type"]?.contains("javascript", ignoreCase = true) == true,
+            "Expected javascript content-type for /theme-init.js, got ${themeRes.headers["Content-Type"]}",
+        )
+        assertTrue(themeRes.bodyAsText().contains("simplepbx-theme"))
+
+        val jsRes = client.get("/assets/app.js")
+        assertEquals(HttpStatusCode.OK, jsRes.status)
+        assertTrue(
+            jsRes.headers["Content-Type"]?.contains("javascript", ignoreCase = true) == true,
+            "Expected javascript content-type for /assets/app.js, got ${jsRes.headers["Content-Type"]}",
+        )
+        assertTrue(jsRes.bodyAsText().contains("appLoaded"))
+
+        val cssRes = client.get("/assets/app.css")
+        assertEquals(HttpStatusCode.OK, cssRes.status)
+        assertTrue(
+            cssRes.headers["Content-Type"]?.contains("text/css", ignoreCase = true) == true,
+            "Expected text/css content-type for /assets/app.css, got ${cssRes.headers["Content-Type"]}",
+        )
+        assertTrue(cssRes.bodyAsText().contains("#18181b"))
+
+        val svgRes = client.get("/favicon.svg")
+        assertEquals(HttpStatusCode.OK, svgRes.status)
+        assertTrue(
+            svgRes.headers["Content-Type"]?.contains("image/svg+xml", ignoreCase = true) == true,
+            "Expected image/svg+xml content-type for /favicon.svg, got ${svgRes.headers["Content-Type"]}",
+        )
+
+        val spaRes = client.get("/extensions")
+        assertEquals(HttpStatusCode.OK, spaRes.status)
+        assertTrue(spaRes.headers["Content-Type"]?.contains("text/html", ignoreCase = true) == true)
+        assertTrue(spaRes.bodyAsText().contains("SimplePBX Test"))
+
+        val missingApi = client.get("/api/does-not-exist")
+        assertEquals(HttpStatusCode.NotFound, missingApi.status)
+        assertTrue(
+            missingApi.headers["Content-Type"]?.contains("application/json", ignoreCase = true) == true,
+            "Expected application/json content-type for /api/does-not-exist, got ${missingApi.headers["Content-Type"]}",
+        )
+        assertTrue(missingApi.bodyAsText().contains("NOT_FOUND"))
+    }
+
     private fun listTarEntries(gzipTarBytes: ByteArray): Set<String> {
         val names = mutableSetOf<String>()
         GzipCompressorInputStream(ByteArrayInputStream(gzipTarBytes)).use { gzip ->

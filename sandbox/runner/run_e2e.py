@@ -578,12 +578,25 @@ def main() -> int:
         r_revoked = httpx.get(f"{base_url}/api/extensions", headers={"Cookie": r_logout_cookie}, timeout=10.0)
         assert r_revoked.status_code == 401, f"Expected 401 for revoked cookie, got {r_revoked.status_code}"
 
-        # Verify CSP header and external theme-init.js static asset.
+        # Verify CSP header and external SPA static assets with strict MIME types.
         r_root = client.get("/")
         assert r_root.status_code == 200, f"GET / failed: {r_root.status_code}"
         assert "content-security-policy" in {k.lower() for k in r_root.headers.keys()}, "Missing Content-Security-Policy header"
         r_theme = client.get("/theme-init.js")
         assert r_theme.status_code == 200, f"GET /theme-init.js failed: {r_theme.status_code}"
+        theme_ct = r_theme.headers.get("content-type", "").lower()
+        assert "javascript" in theme_ct, f"Unexpected /theme-init.js content-type: {theme_ct}"
+        assert "simplepbx-theme" in r_theme.text, "Unexpected /theme-init.js body"
+
+        asset_urls = sorted(set(re.findall(r'["\'](/assets/[^"\']+\.(?:js|css))["\']', r_root.text)))
+        assert asset_urls, "No /assets/*.js or /assets/*.css references found in index.html"
+        for asset_url in asset_urls:
+            r_asset = client.get(asset_url)
+            assert r_asset.status_code == 200, f"GET {asset_url} failed: {r_asset.status_code}"
+            asset_ct = r_asset.headers.get("content-type", "").lower()
+            expected_ct = "javascript" if asset_url.endswith(".js") else "text/css"
+            assert expected_ct in asset_ct, f"Unexpected content-type for {asset_url}: {asset_ct}"
+            assert "text/html" not in asset_ct, f"SPA fallback shadowed {asset_url}"
 
         r_login = client.post(
             "/api/auth/login",

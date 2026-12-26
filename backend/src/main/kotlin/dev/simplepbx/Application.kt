@@ -35,10 +35,7 @@ import dev.simplepbx.services.TimeConditionService
 import dev.simplepbx.services.TimeGroupService
 import dev.simplepbx.services.TrunkService
 import dev.simplepbx.services.VoicemailService
-import io.ktor.http.ContentType
-import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
-import io.ktor.http.withCharset
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationStopped
@@ -58,9 +55,7 @@ import io.ktor.server.plugins.statuspages.StatusPages
 import io.ktor.server.request.httpMethod
 import io.ktor.server.request.path
 import io.ktor.server.response.respond
-import io.ktor.server.response.respondBytes
-import io.ktor.server.response.respondText
-import io.ktor.server.routing.get
+import io.ktor.server.routing.route
 import io.ktor.server.routing.routing
 import io.ktor.server.websocket.WebSockets
 import io.ktor.server.websocket.pingPeriod
@@ -265,24 +260,35 @@ fun Application.configureSimplePbx(
             sipWsProxy = sipWsProxy,
         )
 
-        // Serve built SPA static assets from classpath `static/` with safe fallback to index.html
-        staticResources("/", "static")
-        get("{path...}") {
-            val rawPath = call.request.path()
-            if (rawPath.startsWith("/api/") || rawPath == "/api" || rawPath.startsWith("/ws/") || rawPath == "/ws") {
+        // Return JSON 404 for unknown API and WebSocket endpoints
+        route("/api") {
+            handle {
                 call.respond(
                     HttpStatusCode.NotFound,
                     ApiErrorResponse(ApiErrorBody("NOT_FOUND", "Endpoint not found")),
                 )
-                return@get
             }
-            val indexStream = this::class.java.classLoader.getResourceAsStream("static/index.html")
-            if (indexStream != null) {
-                val bytes = indexStream.use { it.readBytes() }
-                call.respondBytes(bytes, ContentType.Text.Html.withCharset(Charsets.UTF_8))
-            } else {
-                call.respondText("SimplePBX API is running", ContentType.Text.Plain)
+        }
+        route("/api/{path...}") {
+            handle {
+                call.respond(
+                    HttpStatusCode.NotFound,
+                    ApiErrorResponse(ApiErrorBody("NOT_FOUND", "Endpoint not found")),
+                )
             }
+        }
+        route("/ws/{path...}") {
+            handle {
+                call.respond(
+                    HttpStatusCode.NotFound,
+                    ApiErrorResponse(ApiErrorBody("NOT_FOUND", "Endpoint not found")),
+                )
+            }
+        }
+
+        // Serve built SPA static assets from classpath `static/` with SPA fallback ONLY when no resource matches
+        staticResources("/", "static", index = "index.html") {
+            default("index.html")
         }
     }
 }
