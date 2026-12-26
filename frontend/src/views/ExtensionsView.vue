@@ -53,6 +53,7 @@ const form = reactive<{
   password: string
   endpointType: EndpointMode
   codecs: string
+  mediaEncryption: 'none' | 'sdes'
   ringTimeout: number
   voicemailEnabled: boolean
   voicemailPin: string
@@ -74,6 +75,7 @@ const form = reactive<{
   password: '',
   endpointType: 'BOTH',
   codecs: 'opus,g722,alaw,ulaw',
+  mediaEncryption: 'none',
   ringTimeout: 30,
   voicemailEnabled: true,
   voicemailPin: '',
@@ -133,6 +135,7 @@ function openCreate(): void {
   form.password = generateSecurePassword(20)
   form.endpointType = 'BOTH'
   form.codecs = 'opus,g722,alaw,ulaw'
+  form.mediaEncryption = 'none'
   form.ringTimeout = 30
   form.voicemailEnabled = true
   form.voicemailPin = generateNumericPin(6)
@@ -166,6 +169,7 @@ function openEdit(ext: Extension): void {
   form.password = ''
   form.endpointType = ext.endpointType
   form.codecs = ext.codecs || 'opus,g722,alaw,ulaw'
+  form.mediaEncryption = ext.mediaEncryption === 'sdes' ? 'sdes' : 'none'
   form.ringTimeout = ext.ringTimeout
   form.voicemailEnabled = ext.voicemailEnabled
   form.voicemailPin = ''
@@ -250,6 +254,7 @@ async function saveExtension(): Promise<void> {
     password: form.password.trim(),
     endpointType: form.endpointType,
     codecs: form.codecs.trim() || 'opus,g722,alaw,ulaw',
+    mediaEncryption: form.mediaEncryption,
     ringTimeout: form.ringTimeout,
     voicemailEnabled: form.voicemailEnabled,
     voicemailPin: form.voicemailPin.trim(),
@@ -378,6 +383,7 @@ onMounted(() => {
               </td>
               <td>
                 <div class="flex flex-wrap items-center gap-1">
+                  <StatusBadge v-if="ext.mediaEncryption === 'sdes'" label="SRTP" tone="emerald" mono />
                   <StatusBadge v-if="ext.voicemailEnabled" :label="t('extensions.features.vm')" tone="zinc" mono />
                   <StatusBadge v-if="ext.dndEnabled" :label="t('extensions.features.dnd')" tone="amber" mono />
                   <StatusBadge
@@ -461,6 +467,15 @@ onMounted(() => {
               <label class="pbx-label">{{ t('trunks.fields.codecs') }}</label>
               <input v-model="form.codecs" type="text" class="pbx-input font-mono text-xs" />
             </div>
+          </div>
+
+          <div v-if="form.endpointType === 'SIP' || form.endpointType === 'BOTH'">
+            <label class="pbx-label">{{ t('trunks.fields.mediaEncryption') }}</label>
+            <select v-model="form.mediaEncryption" class="pbx-input">
+              <option value="none">{{ t('trunks.fields.mediaEncryptionNone') }}</option>
+              <option value="sdes">{{ t('extensions.fields.mediaEncryptionSdes') }}</option>
+            </select>
+            <p class="pbx-hint">{{ t('extensions.fields.mediaEncryptionHint') }}</p>
           </div>
 
           <div>

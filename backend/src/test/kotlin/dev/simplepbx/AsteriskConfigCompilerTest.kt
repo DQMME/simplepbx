@@ -80,6 +80,7 @@ class AsteriskConfigCompilerTest {
                 ExtensionDto(
                     id = 2, number = "101", name = "Ben", callerIdName = "Ben", callerIdNumber = "101",
                     password = "extpw2", endpointType = "SIP", codecs = "g722,alaw",
+                    mediaEncryption = "sdes",
                     ringTimeout = 20, voicemailEnabled = false, voicemailPin = "",
                     voicemailEmail = "", voicemailAttach = false, dndEnabled = false,
                     pickupGroup = "1", callGroup = "1", enabled = true, notes = "",
@@ -166,7 +167,13 @@ class AsteriskConfigCompilerTest {
         )
 
         val files = AsteriskConfigCompiler.compile(snapshot).associateBy { it.name }
-        assertEquals(9, files.size)
+        assertEquals(10, files.size)
+        val codecsConf = files.getValue("codecs_simplepbx.conf").content
+        assertTrue(codecsConf.contains("max_bandwidth=full"))
+        assertTrue(codecsConf.contains("max_playback_rate=48000"))
+        assertTrue(codecsConf.contains("fec=yes"))
+        assertTrue(codecsConf.contains("dtx=no"))
+        assertTrue(codecsConf.contains("complexity=10"))
 
         val pjsip = files.getValue("pjsip_simplepbx.conf").content
         assertTrue(pjsip.contains("[transport-tls]"))
@@ -177,6 +184,7 @@ class AsteriskConfigCompilerTest {
         assertTrue(pjsip.contains("dtmf_mode=rfc4733"))
         assertTrue(pjsip.contains("outbound_proxy=sip:sip-trunk.telekom.de\\;lr\\;transport=tcp"))
         assertTrue(pjsip.contains("method=tlsv1_2"))
+        assertTrue(pjsip.contains("allow_reload=yes"))
         assertTrue(pjsip.contains("max_random_initial_delay=0"))
         assertTrue(pjsip.contains("media_encryption=sdes"))
         assertTrue(pjsip.contains("outbound_proxy=sip:sip.sipgate.de:5061\\;lr\\;transport=tls"))
@@ -191,6 +199,7 @@ class AsteriskConfigCompilerTest {
         assertFalse(pjsip.contains("[100-webrtc-aor]"))
         assertTrue(pjsip.contains("set_var=SIMPLEPBX_EXT=100"))
         assertTrue(pjsip.contains("[101]"))
+        assertTrue(pjsip.contains("media_encryption=sdes"))
         assertFalse(pjsip.contains("[101-webrtc]"))
         assertTrue(pjsip.contains("[102]"))
         assertTrue(pjsip.contains("webrtc=yes"))
@@ -215,6 +224,7 @@ class AsteriskConfigCompilerTest {
         assertFalse(dp.contains("IVR_PROMPT"))
         // BUG-03: Pipe delimiter in RG_LIST / CUT
         assertTrue(dp.contains("Set(RG_LIST=100|101)"))
+        assertTrue(dp.contains("Set(JITTERBUFFER(adaptive)=default)"))
         assertTrue(dp.contains("CUT(RG_LIST,|,\${RG_POS})"))
         assertTrue(dp.contains("DB(RGMEM/1)"))
         assertTrue(dp.contains("include => outbound-route-1"))
@@ -223,7 +233,7 @@ class AsteriskConfigCompilerTest {
         assertTrue(dp.contains("Queue(queue-1,t,,,)"))
 
         val vm = files.getValue("voicemail_simplepbx.conf").content
-        assertTrue(vm.contains("format=wav"))
+        assertTrue(vm.contains("format=wav16|wav"))
         assertTrue(vm.contains("attach=yes"))
         assertTrue(vm.contains("100 => 1234,Anna,anna@example.de,,attach=yes|delete=no"))
         assertFalse(vm.contains("101 =>"))
@@ -235,6 +245,9 @@ class AsteriskConfigCompilerTest {
         assertTrue(moh.contains("[jazz]\nmode=files\nsort=alpha\ndirectory=/var/lib/asterisk/moh/jazz"))
 
         val conf = files.getValue("confbridge_simplepbx.conf").content
+        assertTrue(conf.contains("internal_sample_rate=auto"))
+        assertTrue(conf.contains("jitterbuffer=yes"))
+        assertTrue(conf.contains("denoise=yes"))
         assertTrue(conf.contains("wait_marked=yes"))
         assertTrue(conf.contains("start_muted=yes"))
 

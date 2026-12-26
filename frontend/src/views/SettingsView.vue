@@ -23,6 +23,7 @@ import { usePbxStore } from '@/stores/pbx'
 import { useToastStore } from '@/stores/toast'
 import { useConfirm } from '@/composables/useConfirm'
 import StatusBadge from '@/components/common/StatusBadge.vue'
+import TlsAcmeTab from '@/components/settings/TlsAcmeTab.vue'
 import { createPasskeyCredential, isWebAuthnSupported, WebAuthnClientError } from '@/utils/webauthn'
 import type {
   ConfigPreview,
@@ -33,7 +34,7 @@ import type {
   TwoFactorStatus,
 } from '@/types/pbx'
 
-type SettingsTab = 'network' | 'config' | 'diagnostics' | 'backup' | 'security'
+type SettingsTab = 'network' | 'tls' | 'config' | 'diagnostics' | 'backup' | 'security'
 
 const { t, locale } = useI18n()
 const router = useRouter()
@@ -45,6 +46,7 @@ const { confirm } = useConfirm()
 
 const tab = ref<SettingsTab>('network')
 const saving = ref(false)
+const detectingIp = ref(false)
 const applying = ref(false)
 const downloadingBackup = ref(false)
 
@@ -168,6 +170,23 @@ async function loadSettings(): Promise<void> {
     })
   } catch (err) {
     toast.error(err instanceof Error ? err.message : t('common.loadFailed'))
+  }
+}
+
+async function detectServerIp(): Promise<void> {
+  detectingIp.value = true
+  try {
+    const res = await pbxApi.detectExternalIp()
+    if (res.externalIp) {
+      settings.externalIp = res.externalIp
+      toast.success(t('auth.externalIpDetected', { source: res.source || 'lookup' }))
+    } else {
+      toast.warning(t('auth.externalIpNotDetected'))
+    }
+  } catch {
+    toast.warning(t('auth.externalIpNotDetected'))
+  } finally {
+    detectingIp.value = false
   }
 }
 
@@ -478,6 +497,7 @@ onMounted(() => {
       <button
         v-for="item in [
           { id: 'network', label: t('settings.tabs.network') },
+          { id: 'tls', label: t('settings.tabs.tls') },
           { id: 'config', label: t('settings.tabs.config') },
           { id: 'diagnostics', label: t('settings.tabs.diagnostics') },
           { id: 'backup', label: t('settings.tabs.backup') },
@@ -505,12 +525,23 @@ onMounted(() => {
       <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div>
           <label class="pbx-label">{{ t('settings.network.externalIp') }}</label>
-          <input
-            v-model="settings.externalIp"
-            type="text"
-            class="pbx-input font-mono tabular-nums"
-            placeholder="203.0.113.10"
-          />
+          <div class="flex gap-2">
+            <input
+              v-model="settings.externalIp"
+              type="text"
+              class="pbx-input flex-1 font-mono tabular-nums"
+              placeholder="203.0.113.10"
+            />
+            <button
+              type="button"
+              class="pbx-btn pbx-btn-secondary shrink-0 px-3 text-xs"
+              :disabled="detectingIp"
+              @click="detectServerIp"
+            >
+              <RefreshCw class="h-3.5 w-3.5 shrink-0" :class="detectingIp ? 'animate-spin' : ''" />
+              {{ t('auth.redetectIp') }}
+            </button>
+          </div>
           <p class="pbx-hint">{{ t('settings.network.externalIpHint') }}</p>
         </div>
         <div>
@@ -569,6 +600,9 @@ onMounted(() => {
         </button>
       </div>
     </form>
+
+    <!-- TLS & ACME Certificate -->
+    <TlsAcmeTab v-else-if="tab === 'tls'" :default-domain="settings.pbxDomain" />
 
     <!-- Config Preview -->
     <section v-else-if="tab === 'config'" class="space-y-4">

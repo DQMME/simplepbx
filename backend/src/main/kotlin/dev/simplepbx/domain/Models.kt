@@ -298,6 +298,7 @@ data class ExtensionDto(
     val hasPassword: Boolean = true,
     val endpointType: String,
     val codecs: String,
+    val mediaEncryption: String = "none",
     val ringTimeout: Int,
     val voicemailEnabled: Boolean,
     val voicemailPin: String = "",
@@ -326,6 +327,7 @@ data class ExtensionRequest(
     val password: String = "",
     val endpointType: String = "BOTH",
     val codecs: String = "opus,g722,alaw,ulaw",
+    val mediaEncryption: String = "none",
     val ringTimeout: Int = 30,
     val voicemailEnabled: Boolean = true,
     val voicemailPin: String = "",
@@ -695,6 +697,7 @@ data class AudioFileDto(
     val durationSeconds: Int,
     val sizeBytes: Long,
     val createdAt: String,
+    val highRes: Boolean = false,
 )
 
 @Serializable
@@ -934,4 +937,118 @@ data class TrunkTestResponse(
     val sipStatusReason: String? = null,
     val totalDurationMs: Long = 0,
     val steps: List<TrunkTestStepDto>,
+)
+
+@Serializable
+data class DetectedNetworkDto(
+    val externalIp: String? = null,
+    val source: String? = null,
+    val detectedAt: String,
+)
+
+@Serializable
+data class AcmeProviderFieldDto(
+    val key: String,
+    val labelDe: String,
+    val labelEn: String,
+    val required: Boolean,
+    val secret: Boolean,
+    val placeholder: String = "",
+    val hintDe: String = "",
+    val hintEn: String = "",
+)
+
+@Serializable
+data class AcmeProviderDto(
+    val id: String,
+    val name: String,
+    val dnsHook: String,
+    val defaultDnsSleep: Int,
+    val supportsCustomHook: Boolean,
+    val docsUrl: String,
+    val summaryDe: String,
+    val summaryEn: String,
+    val stepsDe: List<String>,
+    val stepsEn: List<String>,
+    val fields: List<AcmeProviderFieldDto>,
+)
+
+@Serializable
+data class AcmeConfigDto(
+    val enabled: Boolean = false,
+    val domain: String = "",
+    val extraDomains: List<String> = emptyList(),
+    val email: String = "",
+    val provider: String = "netcup",
+    val dnsHook: String = "dns_netcup",
+    val staging: Boolean = false,
+    val dnsSleepSeconds: Int = 300,
+    val caServer: String = "letsencrypt",
+    val autoRenew: Boolean = true,
+    val configuredCredentialKeys: List<String> = emptyList(),
+    val updatedAt: String = "",
+)
+
+@Serializable
+data class UpdateAcmeConfigRequest(
+    val enabled: Boolean = false,
+    val domain: String = "",
+    val extraDomains: List<String> = emptyList(),
+    val email: String = "",
+    val provider: String = "netcup",
+    val dnsHook: String = "",
+    val staging: Boolean = false,
+    val dnsSleepSeconds: Int = 60,
+    val caServer: String = "letsencrypt",
+    val autoRenew: Boolean = true,
+    val credentials: Map<String, String> = emptyMap(),
+    val clearCredentialKeys: List<String> = emptyList(),
+)
+
+@Serializable
+data class AcmeTriggerRequest(
+    val action: String = "issue",
+    val forceStaging: Boolean = false,
+)
+
+@Serializable
+data class TlsCertificateInfoDto(
+    val present: Boolean,
+    val subjectCn: String = "",
+    val sans: List<String> = emptyList(),
+    val issuer: String = "",
+    val validFrom: String = "",
+    val validUntil: String = "",
+    val daysRemaining: Long = 0,
+    val selfSigned: Boolean = false,
+    val isStagingIssuer: Boolean = false,
+    val keyAlgorithm: String = "",
+    val fingerprintSha256: String = "",
+    val error: String? = null,
+)
+
+@Serializable
+data class AcmeWorkerStatusDto(
+    val online: Boolean,
+    val heartbeatAt: String? = null,
+    val acmeVersion: String = "",
+    val busy: Boolean = false,
+    val availableHooks: List<String> = emptyList(),
+    val state: String = "offline",
+    val lastAction: String? = null,
+    val lastRunAt: String? = null,
+    val lastSuccessAt: String? = null,
+    val activeDomain: String? = null,
+    val activeDnsHook: String? = null,
+    val staging: Boolean = false,
+    val certInstalled: Boolean = false,
+    val lastError: String? = null,
+)
+
+@Serializable
+data class AcmeOverviewDto(
+    val config: AcmeConfigDto,
+    val certificate: TlsCertificateInfoDto,
+    val worker: AcmeWorkerStatusDto,
+    val recentLogs: List<String> = emptyList(),
 )

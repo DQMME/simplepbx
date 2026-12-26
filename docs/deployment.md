@@ -8,6 +8,7 @@ SimplePBX runs cleanly via Docker Compose on a VPS, inside **Dokploy**, on a loc
 
 - `ghcr.io/dqmme/simplepbx:latest`
 - `ghcr.io/dqmme/simplepbx-asterisk:latest`
+- `ghcr.io/dqmme/simplepbx-acme:latest` *(optional `acme` Compose profile for automated DNS-01 SIP-TLS certificates)*
 
 Pin a specific release tag via `SIMPLEPBX_VERSION` in `.env` (defaults to `latest`).
 
@@ -111,6 +112,8 @@ services:
       SIMPLEPBX_PORT: "8080"
       SIMPLEPBX_DATA_DIR: /data
       SIMPLEPBX_ASTERISK_CONF_DIR: /etc/asterisk/simplepbx
+      SIMPLEPBX_ASTERISK_KEYS_DIR: /etc/asterisk/keys
+      SIMPLEPBX_ACME_STATE_DIR: /var/lib/simplepbx-acme
       SIMPLEPBX_SOUNDS_DIR: /var/lib/asterisk/sounds/custom
       SIMPLEPBX_MOH_DIR: /var/lib/asterisk/moh
       SIMPLEPBX_VOICEMAIL_DIR: /var/spool/asterisk/voicemail
@@ -128,9 +131,28 @@ services:
     volumes:
       - simplepbx-data:/data
       - asterisk-simplepbx-conf:/etc/asterisk/simplepbx
+      - asterisk-keys:/etc/asterisk/keys:ro
+      - acme-state:/var/lib/simplepbx-acme
       - asterisk-sounds-custom:/var/lib/asterisk/sounds/custom
       - asterisk-moh:/var/lib/asterisk/moh
       - asterisk-voicemail:/var/spool/asterisk/voicemail
+
+  # Optional: automated DNS-01 SIP-TLS certificate manager (controlled from Settings → TLS & Certificate)
+  acme:
+    image: ghcr.io/dqmme/simplepbx-acme:latest
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    pids_limit: 128
+    mem_limit: 256m
+    environment:
+      TZ: ${TZ:-Europe/Berlin}
+    volumes:
+      - acme-state:/var/lib/simplepbx-acme
+      - asterisk-keys:/etc/asterisk/keys
 
 networks:
   dokploy-network:
@@ -138,6 +160,7 @@ networks:
 
 volumes:
   simplepbx-data:
+  acme-state:
   asterisk-simplepbx-conf:
   asterisk-keys:
   asterisk-sounds-custom:
@@ -160,11 +183,17 @@ Choose one of these options for client connections:
 
 1. **Built-in WebRTC Softphone / PWA (recommended):** uses HTTPS and `/ws/sip` behind your reverse proxy, so it automatically trusts your Let's Encrypt certificate.
 2. **SIP over TCP or UDP (`5060`):** works immediately in Linphone, Zoiper, and desk phones without changing certificates (optionally tunnel over UDP WireGuard for encryption).
-3. **Install a CA-signed certificate for port `5061`:** copy `fullchain.pem` to `/etc/asterisk/keys/asterisk.pem` (`0640`, `asterisk:asterisk`) and `privkey.pem` to `/etc/asterisk/keys/asterisk.key` (`0600`, `asterisk:asterisk`) as **regular files** (`entrypoint.sh` refuses symlinks in `/etc/asterisk/keys/` for security), set `ASTERISK_CERT_CN` to match your domain, and reload after each renewal:
+3. **Automated DNS-01 ACME container (recommended for SIP-TLS `5061`):** start the optional `acme` service (`docker compose --profile acme up -d`, or include the `acme` service in Dokploy) — zero port `80` / Traefik conflict! Open **Settings → TLS & Certificate**, pick your DNS provider (**Netcup**, **Cloudflare**, **Hetzner Cloud DNS**, **IONOS**, or **Third-party / Custom** for all 214 `acme.sh` DNS hooks), follow the built-in setup guide, run **Staging Test**, and issue your certificate. Asterisk watches `/etc/asterisk/keys/` automatically and reloads `res_pjsip.so` live on renewal without dropping calls.
+4. **Manual CA-signed certificate for port `5061`:** copy `fullchain.pem` to `/etc/asterisk/keys/asterisk.pem` (`0640`, `asterisk:asterisk`) and `privkey.pem` to `/etc/asterisk/keys/asterisk.key` (`0600`, `asterisk:asterisk`) as **regular files** (`entrypoint.sh` refuses symlinks in `/etc/asterisk/keys/` for security), set `ASTERISK_CERT_CN` to match your domain, and reload (or let the watcher detect the update within 15 s):
 
    ```bash
    asterisk -rx "module reload res_pjsip.so"
    ```
+
+## HD Audio Pipeline
+
+- **Telephony:** Asterisk ships with fullband Opus (`max_bandwidth=full`, `max_playback_rate=48000`, `fec=yes`, `dtx=no`, `complexity=10`), adaptive `JITTERBUFFER` on trunk and extension call legs, ConfBridge `internal_sample_rate=auto` with denoising and jitter buffer, HD `wav16|wav` voicemail, WebRTC 48 kHz / 64 kbps Opus SDP tuning, and opt-in `SRTP (SDES)` on SIP extensions.
+- **Announcements & MoH:** Uploaded files are transcoded via FFmpeg (`libsoxr` 28-bit resampler, triangular dither, high-pass filter, EBU R128 `-16 LUFS` loudness normalization) into **48 kHz `.sln48`**, **16 kHz `.sln16`**, and **8 kHz `.wav`**. Asterisk selects the highest matching resolution automatically, and the web UI streams the 48 kHz version on demand.
 
 ## Troubleshooting Audio & SIP Clients
 

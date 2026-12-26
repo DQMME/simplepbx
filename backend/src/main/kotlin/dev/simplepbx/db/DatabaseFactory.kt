@@ -89,6 +89,23 @@ class DatabaseFactory(val dbFile: Path) : Closeable {
                 it[mode] = "files"
             }
         }
+        if (AcmeSettingsTable.selectAll().empty()) {
+            AcmeSettingsTable.insert {
+                it[id] = 1
+                it[enabled] = false
+                it[domain] = ""
+                it[extraDomains] = ""
+                it[email] = ""
+                it[provider] = "netcup"
+                it[dnsHook] = "dns_netcup"
+                it[staging] = false
+                it[dnsSleepSeconds] = 300
+                it[caServer] = "letsencrypt"
+                it[autoRenew] = true
+                it[credentialsEncrypted] = ""
+                it[updatedAt] = ""
+            }
+        }
     }
 
     fun currentDatabase(): Database = synchronized(lock) {
@@ -152,6 +169,14 @@ class DatabaseFactory(val dbFile: Path) : Closeable {
                     stmt.execute("ALTER TABLE sip_trunks ADD COLUMN media_encryption VARCHAR(16) NOT NULL DEFAULT 'none';")
                 }
                 logger.info("Migrated sip_trunks: added media_encryption column")
+            }
+
+            val extColumns = readTableColumns(conn, "extensions")
+            if (extColumns.isNotEmpty() && "media_encryption" !in extColumns) {
+                conn.createStatement().use { stmt ->
+                    stmt.execute("ALTER TABLE extensions ADD COLUMN media_encryption VARCHAR(16) NOT NULL DEFAULT 'none';")
+                }
+                logger.info("Migrated extensions: added media_encryption column")
             }
         }
 

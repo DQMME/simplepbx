@@ -51,6 +51,7 @@ import dev.simplepbx.security.requireAuth
 import dev.simplepbx.security.resolveAuth
 import dev.simplepbx.security.setSessionCookie
 import dev.simplepbx.security.withAuth
+import dev.simplepbx.services.PublicIpDetector
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.plugins.origin
 import io.ktor.server.plugins.ratelimit.RateLimitName
@@ -105,6 +106,7 @@ fun Route.registerAuthRoutes(
     totpService: TotpService,
     webAuthnService: WebAuthnService,
     ami: AmiGateway,
+    publicIpDetector: PublicIpDetector,
 ) {
     val loginAccountLimiter = LoginAttemptLimiter(config.rateLimitMax)
 
@@ -142,6 +144,14 @@ fun Route.registerAuthRoutes(
         }
 
         rateLimit(RateLimitName("auth")) {
+            get("/setup/network") {
+                val setupRequired = db.dbQuery { AdminUsersTable.selectAll().empty() }
+                if (!setupRequired) {
+                    throw ApiException.Forbidden("Initial setup has already been completed")
+                }
+                call.respond(publicIpDetector.detect())
+            }
+
             post("/setup") {
                 val req = call.receive<SetupRequest>()
                 if (config.setupToken.isNotBlank()) {

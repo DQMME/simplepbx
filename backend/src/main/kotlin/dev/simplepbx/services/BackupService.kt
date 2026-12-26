@@ -237,7 +237,7 @@ class BackupService(
                         tables.add(rs.getString(1))
                     }
                 }
-                val optionalNewTables = setOf("admin_passkeys", "admin_recovery_codes")
+                val optionalNewTables = setOf("admin_passkeys", "admin_recovery_codes", "acme_settings")
                 val required = AllTables.map { it.tableName }.filter { it !in optionalNewTables }
                 val missing = required.filter { it !in tables }
                 if (missing.isNotEmpty()) {
@@ -321,7 +321,7 @@ class BackupService(
 
     companion object {
         const val MAX_ARCHIVE_BYTES = 100 * 1024 * 1024
-        private const val MAX_UNCOMPRESSED_BYTES = 100L * 1024 * 1024
+        private const val MAX_UNCOMPRESSED_BYTES = 250L * 1024 * 1024
         private const val MAX_ARCHIVE_ENTRIES = 5_000
     }
 }

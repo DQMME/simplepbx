@@ -19,6 +19,9 @@
 | `SIMPLEPBX_BIND_ADDR` | `127.0.0.1` | Host interface to publish `SIMPLEPBX_PORT` on (bridge mode). |
 | `SIMPLEPBX_DATA_DIR` | `./data` (`/data` in Compose) | Directory holding `simplepbx.db` and `jwt.secret`. |
 | `SIMPLEPBX_ASTERISK_CONF_DIR` | `/etc/asterisk/simplepbx` | Directory where generated `*_simplepbx.conf` files are written. |
+| `SIMPLEPBX_ASTERISK_KEYS_DIR` | `/etc/asterisk/keys` | Read-only certificate directory inspected by **Settings → TLS & Certificate**. |
+| `SIMPLEPBX_ACME_STATE_DIR` | `/var/lib/simplepbx-acme` | Shared IPC state volume for the optional DNS-01 `acme` container. |
+| `SIMPLEPBX_DETECT_PUBLIC_IP` | `true` | Auto-detect the server's public IPv4 during Setup Wizard and via **Settings → Network & NAT**. |
 | `SIMPLEPBX_SOUNDS_DIR` | `/var/lib/asterisk/sounds/custom` | Transcoded announcement audio storage. |
 | `SIMPLEPBX_MOH_DIR` | `/var/lib/asterisk/moh` | Music-on-Hold classes storage. |
 | `SIMPLEPBX_VOICEMAIL_DIR` | `/var/spool/asterisk/voicemail` | Asterisk voicemail spool directory. |

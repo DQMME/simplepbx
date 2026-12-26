@@ -11,6 +11,8 @@ data class AppConfig(
     val port: Int,
     val dataDir: Path,
     val asteriskConfDir: Path,
+    val asteriskKeysDir: Path = dataDir.resolve("asterisk/keys"),
+    val acmeStateDir: Path = dataDir.resolve("acme"),
     val soundsDir: Path,
     val mohDir: Path,
     val voicemailDir: Path,
@@ -27,6 +29,7 @@ data class AppConfig(
     val asteriskAmiEnabled: Boolean,
     val rateLimitMax: Int,
     val setupToken: String = "",
+    val detectPublicIp: Boolean = true,
     val dbFile: Path = dataDir.resolve("simplepbx.db"),
 ) {
     companion object {
@@ -44,6 +47,12 @@ data class AppConfig(
 
             val asteriskConfDir = Path.of(
                 env["SIMPLEPBX_ASTERISK_CONF_DIR"]?.takeIf { it.isNotBlank() } ?: dataDir.resolve("asterisk/simplepbx").toString(),
+            ).toAbsolutePath().normalize()
+            val asteriskKeysDir = Path.of(
+                env["SIMPLEPBX_ASTERISK_KEYS_DIR"]?.takeIf { it.isNotBlank() } ?: dataDir.resolve("asterisk/keys").toString(),
+            ).toAbsolutePath().normalize()
+            val acmeStateDir = Path.of(
+                env["SIMPLEPBX_ACME_STATE_DIR"]?.takeIf { it.isNotBlank() } ?: dataDir.resolve("acme").toString(),
             ).toAbsolutePath().normalize()
             val soundsDir = Path.of(
                 env["SIMPLEPBX_SOUNDS_DIR"]?.takeIf { it.isNotBlank() } ?: dataDir.resolve("asterisk/sounds/custom").toString(),
@@ -94,11 +103,14 @@ data class AppConfig(
             } ?: 10
 
             val setupToken = env["SIMPLEPBX_SETUP_TOKEN"]?.trim().orEmpty()
+            val detectPublicIp = env["SIMPLEPBX_DETECT_PUBLIC_IP"]?.trim()?.let { !it.equals("false", ignoreCase = true) } ?: true
 
             return AppConfig(
                 port = port,
                 dataDir = dataDir,
                 asteriskConfDir = asteriskConfDir,
+                asteriskKeysDir = asteriskKeysDir,
+                acmeStateDir = acmeStateDir,
                 soundsDir = soundsDir,
                 mohDir = mohDir,
                 voicemailDir = voicemailDir,
@@ -115,6 +127,7 @@ data class AppConfig(
                 asteriskAmiEnabled = amiEnabled,
                 rateLimitMax = rateLimitMax,
                 setupToken = setupToken,
+                detectPublicIp = detectPublicIp,
             )
         }
 

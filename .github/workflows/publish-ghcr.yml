@@ -40,6 +40,10 @@ jobs:
             context: ./docker/asterisk
             file: ./docker/asterisk/Dockerfile
             description: SimplePBX hardened Asterisk 22 LTS container image
+          - image: simplepbx-acme
+            context: ./docker/acme
+            file: ./docker/acme/Dockerfile
+            description: SimplePBX optional DNS-01 ACME certificate manager container image
     steps:
       - name: Checkout
         uses: actions/checkout@v4

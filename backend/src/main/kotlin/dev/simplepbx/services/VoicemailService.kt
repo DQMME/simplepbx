@@ -62,8 +62,13 @@ class VoicemailService(
                                 runCatching { AsteriskSanitizer.assertContainedPath(defaultRoot, it) }.isSuccess
                         }.forEach { txtPath ->
                             val msgId = txtPath.fileName.toString().removeSuffix(".txt")
+                            val wav16Path = folderDir.resolve("$msgId.wav16")
                             val wavPath = folderDir.resolve("$msgId.wav")
                             val meta = parseMessageMetadata(txtPath)
+                            val hasWav16 = Files.isRegularFile(wav16Path, LinkOption.NOFOLLOW_LINKS) &&
+                                runCatching { AsteriskSanitizer.assertContainedPath(defaultRoot, wav16Path) }.isSuccess
+                            val hasWav = Files.isRegularFile(wavPath, LinkOption.NOFOLLOW_LINKS) &&
+                                runCatching { AsteriskSanitizer.assertContainedPath(defaultRoot, wavPath) }.isSuccess
                             messages.add(
                                 VoicemailMessageDto(
                                     mailbox = mb,
@@ -73,8 +78,7 @@ class VoicemailService(
                                     origDate = meta["origdate"].orEmpty(),
                                     origTime = meta["origtime"]?.toLongOrNull() ?: 0L,
                                     durationSeconds = meta["duration"]?.toIntOrNull() ?: 0,
-                                    hasAudio = Files.isRegularFile(wavPath, LinkOption.NOFOLLOW_LINKS) &&
-                                        runCatching { AsteriskSanitizer.assertContainedPath(defaultRoot, wavPath) }.isSuccess,
+                                    hasAudio = hasWav16 || hasWav,
                                 ),
                             )
                         }
@@ -88,6 +92,13 @@ class VoicemailService(
 
     suspend fun resolveAudioFile(mailbox: String, folder: String, msgId: String): File = withContext(Dispatchers.IO) {
         AsteriskSanitizer.validateVoicemailRef(mailbox, folder, msgId)
+        val wav16Path = AsteriskSanitizer.assertContainedPath(
+            defaultRoot,
+            defaultRoot.resolve(mailbox).resolve(folder).resolve("$msgId.wav16"),
+        )
+        if (Files.isRegularFile(wav16Path, LinkOption.NOFOLLOW_LINKS)) {
+            return@withContext wav16Path.toFile()
+        }
         val wavPath = AsteriskSanitizer.assertContainedPath(
             defaultRoot,
             defaultRoot.resolve(mailbox).resolve(folder).resolve("$msgId.wav"),

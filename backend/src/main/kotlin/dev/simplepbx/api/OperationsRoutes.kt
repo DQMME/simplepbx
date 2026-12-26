@@ -5,21 +5,27 @@ import dev.simplepbx.asterisk.LiveStateService
 import dev.simplepbx.asterisk.SipWebSocketProxy
 import dev.simplepbx.config.AppConfig
 import dev.simplepbx.db.DatabaseFactory
+import dev.simplepbx.domain.AcmeProviderCatalog
+import dev.simplepbx.domain.AcmeTriggerRequest
 import dev.simplepbx.domain.ApiException
 import dev.simplepbx.domain.HangupChannelRequest
 import dev.simplepbx.domain.MohClassRequest
 import dev.simplepbx.domain.OkResponse
+import dev.simplepbx.domain.UpdateAcmeConfigRequest
 import dev.simplepbx.domain.UpdateSystemSettingsRequest
 import dev.simplepbx.domain.VoicemailMoveRequest
 import dev.simplepbx.security.AuthService
 import dev.simplepbx.security.createRequireAuthPlugin
 import dev.simplepbx.security.resolveAuth
 import dev.simplepbx.security.withAuth
+import dev.simplepbx.services.AcmeService
 import dev.simplepbx.services.AudioService
+import dev.simplepbx.services.AudioStreamSource
 import dev.simplepbx.services.BackupService
 import dev.simplepbx.services.CdrFilter
 import dev.simplepbx.services.CdrService
 import dev.simplepbx.services.MohClassService
+import dev.simplepbx.services.PublicIpDetector
 import dev.simplepbx.services.SystemService
 import dev.simplepbx.services.SystemSettingsService
 import dev.simplepbx.services.VoicemailService
@@ -76,6 +82,8 @@ fun Route.registerOperationsRoutes(
     settings: SystemSettingsService,
     system: SystemService,
     backup: BackupService,
+    publicIpDetector: PublicIpDetector,
+    acme: AcmeService,
     sipWsProxy: SipWebSocketProxy,
 ) {
     val activeEventWsCount = AtomicInteger(0)
@@ -156,14 +164,32 @@ fun Route.registerOperationsRoutes(
                     }
                 }
                 get("/{id}/stream") {
-                    val (file, downloadName) = audio.resolveStreamFile(call.intParam("id"))
-                    val safeFilename = downloadName.replace(Regex("[^A-Za-z0-9._-]"), "_")
-                    call.response.header(HttpHeaders.ContentType, "audio/wav")
-                    call.response.header(
-                        HttpHeaders.ContentDisposition,
-                        ContentDisposition.Inline.withParameter(ContentDisposition.Parameters.FileName, safeFilename).toString(),
-                    )
-                    call.respondFile(file)
+                    when (val source = audio.resolveStreamSource(call.intParam("id"))) {
+                        is AudioStreamSource.SlnAsWav -> {
+                            val safeFilename = source.downloadName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                            val pcmSize = Files.size(source.pcmFile)
+                            val header = AudioService.buildPcmWavHeader(pcmSize, source.sampleRate)
+                            call.response.header(
+                                HttpHeaders.ContentDisposition,
+                                ContentDisposition.Inline.withParameter(ContentDisposition.Parameters.FileName, safeFilename).toString(),
+                            )
+                            call.respondOutputStream(ContentType.parse("audio/wav")) {
+                                write(header)
+                                Files.newInputStream(source.pcmFile).use { input ->
+                                    input.copyTo(this)
+                                }
+                            }
+                        }
+                        is AudioStreamSource.WavFile -> {
+                            val safeFilename = source.downloadName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                            call.response.header(HttpHeaders.ContentType, "audio/wav")
+                            call.response.header(
+                                HttpHeaders.ContentDisposition,
+                                ContentDisposition.Inline.withParameter(ContentDisposition.Parameters.FileName, safeFilename).toString(),
+                            )
+                            call.respondFile(source.file)
+                        }
+                    }
                 }
                 delete("/{id}") {
                     audio.delete(call.intParam("id"))
@@ -240,10 +266,27 @@ fun Route.registerOperationsRoutes(
 
             route("/settings") {
                 get { call.respond(settings.get()) }
+                get("/detect-ip") { call.respond(publicIpDetector.detect()) }
                 put {
                     val req = call.receive<UpdateSystemSettingsRequest>()
                     call.respond(settings.update(req))
                 }
+            }
+
+            route("/acme") {
+                get("/providers") { call.respond(AcmeProviderCatalog.all) }
+                get("/status") { call.respond(acme.getOverview()) }
+                put("/config") {
+                    val req = call.receive<UpdateAcmeConfigRequest>()
+                    call.respond(acme.updateConfig(req))
+                }
+                rateLimit(RateLimitName("acme-trigger")) {
+                    post("/trigger") {
+                        val req = call.receive<AcmeTriggerRequest>()
+                        call.respond(HttpStatusCode.Accepted, acme.trigger(req))
+                    }
+                }
+                post("/reload") { call.respond(acme.reloadAsteriskTls()) }
             }
 
             route("/system") {

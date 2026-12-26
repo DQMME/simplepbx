@@ -18,6 +18,7 @@ import dev.simplepbx.security.AuthService
 import dev.simplepbx.security.TotpService
 import dev.simplepbx.security.WebAuthnService
 import dev.simplepbx.security.installCsrfProtection
+import dev.simplepbx.services.AcmeService
 import dev.simplepbx.services.AudioService
 import dev.simplepbx.services.BackupService
 import dev.simplepbx.services.CdrService
@@ -29,6 +30,7 @@ import dev.simplepbx.services.InboundRouteService
 import dev.simplepbx.services.IvrService
 import dev.simplepbx.services.MohClassService
 import dev.simplepbx.services.OutboundRouteService
+import dev.simplepbx.services.PublicIpDetector
 import dev.simplepbx.services.QueueService
 import dev.simplepbx.services.ReferenceChecker
 import dev.simplepbx.services.RingGroupService
@@ -132,6 +134,8 @@ fun Application.configureSimplePbx(
     val cdrService = CdrService(db)
     val dashboardService = DashboardService(db, liveState, voicemailService)
     val backupService = BackupService(config, db, configApply)
+    val publicIpDetector = PublicIpDetector(enabled = config.detectPublicIp)
+    val acmeService = AcmeService(config, db, ami, json)
     val systemService = SystemService(ami)
     val sipWsProxy = SipWebSocketProxy(config, authService, db)
 
@@ -201,6 +205,10 @@ fun Application.configureSimplePbx(
             rateLimiter(limit = 10, refillPeriod = 60.seconds)
             requestKey { call -> call.request.origin.remoteHost }
         }
+        register(RateLimitName("acme-trigger")) {
+            rateLimiter(limit = 5, refillPeriod = 60.seconds)
+            requestKey { call -> call.request.origin.remoteHost }
+        }
     }
 
     install(StatusPages) {
@@ -240,7 +248,7 @@ fun Application.configureSimplePbx(
     installCsrfProtection(config)
 
     routing {
-        registerAuthRoutes(config, db, authService, totpService, webAuthnService, ami)
+        registerAuthRoutes(config, db, authService, totpService, webAuthnService, ami, publicIpDetector)
         registerTelephonyRoutes(
             authService = authService,
             db = db,
@@ -272,6 +280,8 @@ fun Application.configureSimplePbx(
             settings = settingsService,
             system = systemService,
             backup = backupService,
+            publicIpDetector = publicIpDetector,
+            acme = acmeService,
             sipWsProxy = sipWsProxy,
         )
 

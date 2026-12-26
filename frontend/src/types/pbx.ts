@@ -201,6 +201,7 @@ export interface Extension {
   hasPassword?: boolean
   endpointType: EndpointMode
   codecs: string
+  mediaEncryption?: 'none' | 'sdes' | string
   ringTimeout: number
   voicemailEnabled: boolean
   voicemailPin?: string
@@ -228,6 +229,7 @@ export interface ExtensionInput {
   password?: string
   endpointType: EndpointMode
   codecs: string
+  mediaEncryption?: 'none' | 'sdes' | string
   ringTimeout: number
   voicemailEnabled: boolean
   voicemailPin?: string
@@ -546,6 +548,7 @@ export interface AudioFile {
   durationSeconds: number
   sizeBytes: number
   createdAt: string
+  highRes?: boolean
 }
 
 export interface MohClass {
@@ -742,4 +745,109 @@ export interface SystemDiagnostics {
 export interface LiveEventMessage {
   type: string
   payload: unknown
+}
+
+export interface DetectedNetwork {
+  externalIp?: string | null
+  source?: string | null
+  detectedAt: string
+}
+
+export interface AcmeProviderField {
+  key: string
+  labelDe: string
+  labelEn: string
+  required: boolean
+  secret: boolean
+  placeholder: string
+  hintDe: string
+  hintEn: string
+}
+
+export interface AcmeProvider {
+  id: string
+  name: string
+  dnsHook: string
+  defaultDnsSleep: number
+  supportsCustomHook: boolean
+  docsUrl: string
+  summaryDe: string
+  summaryEn: string
+  stepsDe: string[]
+  stepsEn: string[]
+  fields: AcmeProviderField[]
+}
+
+export interface AcmeConfig {
+  enabled: boolean
+  domain: string
+  extraDomains: string[]
+  email: string
+  provider: string
+  dnsHook: string
+  staging: boolean
+  dnsSleepSeconds: number
+  caServer: string
+  autoRenew: boolean
+  configuredCredentialKeys: string[]
+  updatedAt: string
+}
+
+export interface UpdateAcmeConfigPayload {
+  enabled: boolean
+  domain: string
+  extraDomains: string[]
+  email: string
+  provider: string
+  dnsHook: string
+  staging: boolean
+  dnsSleepSeconds: number
+  caServer: string
+  autoRenew: boolean
+  credentials: Record<string, string>
+  clearCredentialKeys: string[]
+}
+
+export interface AcmeTriggerPayload {
+  action: 'issue' | 'renew' | 'force_renew'
+  forceStaging?: boolean
+}
+
+export interface TlsCertificateInfo {
+  present: boolean
+  subjectCn: string
+  sans: string[]
+  issuer: string
+  validFrom: string
+  validUntil: string
+  daysRemaining: number
+  selfSigned: boolean
+  isStagingIssuer: boolean
+  keyAlgorithm: string
+  fingerprintSha256: string
+  error?: string | null
+}
+
+export interface AcmeWorkerStatus {
+  online: boolean
+  heartbeatAt?: string | null
+  acmeVersion: string
+  busy: boolean
+  availableHooks: string[]
+  state: 'offline' | 'idle' | 'running' | 'success' | 'error' | string
+  lastAction?: string | null
+  lastRunAt?: string | null
+  lastSuccessAt?: string | null
+  activeDomain?: string | null
+  activeDnsHook?: string | null
+  staging: boolean
+  certInstalled: boolean
+  lastError?: string | null
+}
+
+export interface AcmeOverview {
+  config: AcmeConfig
+  certificate: TlsCertificateInfo
+  worker: AcmeWorkerStatus
+  recentLogs: string[]
 }

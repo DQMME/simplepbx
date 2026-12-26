@@ -32,15 +32,19 @@ RUN mkdir -p \
         /app \
         /data \
         /etc/asterisk/simplepbx \
+        /etc/asterisk/keys \
+        /var/lib/simplepbx-acme \
         /var/lib/asterisk/sounds/custom \
         /var/lib/asterisk/moh \
         /var/spool/asterisk/voicemail \
     && chown -R simplepbx:asterisk /app /data \
         /etc/asterisk/simplepbx \
+        /etc/asterisk/keys \
+        /var/lib/simplepbx-acme \
         /var/lib/asterisk/sounds/custom \
         /var/lib/asterisk/moh \
         /var/spool/asterisk/voicemail \
-    && chmod 2770 /data
+    && chmod 2770 /data /var/lib/simplepbx-acme
 
 WORKDIR /app
 COPY --from=backend-builder --chown=root:asterisk /build/backend/build/libs/*-all.jar /app/simplepbx.jar

@@ -21,6 +21,8 @@
 - **PJSIP-only (`chan_pjsip`)** — Asterisk 22.11.0 LTS without legacy `chan_sip` overhead.
 - **Full PBX feature set** — SIP trunks with DE/EU presets, `SIP`/`WEBRTC`/`BOTH` extensions, routing, ring groups, IVRs, time conditions & holidays, queues, conferences, voicemail, and FFmpeg-transcoded audio/MoH.
 - **Built-in WebRTC softphone** — JsSIP browser phone proxied over `/ws/sip` on the same origin as the UI.
+- **HD studio-grade audio** — Opus 48 kHz Fullband, adaptive jitter buffer, ConfBridge denoising, HD `wav16` voicemail, and SoXR + EBU R128 48 kHz / 16 kHz / 8 kHz audio transcoding.
+- **Optional DNS-01 ACME TLS** — managed `simplepbx-acme` sidecar (`Netcup`, `Cloudflare`, `Hetzner Cloud DNS`, `IONOS`, or any of 214 `acme.sh` providers) controlled directly from the UI with live Asterisk cert reload.
 - **Real-time console** — native Kotlin Coroutines AMI client streams live state and CDRs over WebSockets.
 - **Clean Light & Dark UI** — minimalist Neutral-Zinc interface localized in **English** and **German**.
 - **Hardened & E2E-tested** — verified against a real Asterisk 22 mock-provider sandbox (14/14 scenarios) before every GHCR publish.
@@ -71,7 +73,7 @@ In **Step 2** (or later under **Settings → Network & NAT**), enter your server
 ### 4. Connect a phone & test audio
 
 - **Built-in WebRTC Softphone / PWA** *(recommended)*: open SimplePBX over HTTPS and use the integrated browser phone — it reuses your reverse proxy's TLS certificate and works immediately.
-- **External SIP app / desk phone** (Linphone, Zoiper, Yealink, etc.): start with **UDP or TCP port `5060`**. For **SIP-TLS on port `5061`**, strict clients like Linphone reject the auto-generated self-signed certificate unless you install a CA-signed cert (e.g. Let's Encrypt) — see [SIP-TLS Certificate (Port 5061)](docs/deployment.md#sip-tls-certificate-port-5061).
+- **External SIP app / desk phone** (Linphone, Zoiper, Yealink, etc.): start with **UDP or TCP port `5060`**. For **SIP-TLS on port `5061`** (plus SRTP on extensions), enable the optional DNS-01 ACME container (`docker compose --profile acme up -d`) and configure it under **Settings → TLS & Certificate** — see [SIP-TLS Certificate (Port 5061)](docs/deployment.md#sip-tls-certificate-port-5061).
 - Dial **`*43`** (Echo Test) first to confirm two-way audio before testing external SIP trunks.
 
 > **Prefer building from source?** Clone the repo and run `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build` — see [Deployment](docs/deployment.md).

@@ -60,6 +60,8 @@ services:
       SIMPLEPBX_PORT: "8080"
       SIMPLEPBX_DATA_DIR: /data
       SIMPLEPBX_ASTERISK_CONF_DIR: /etc/asterisk/simplepbx
+      SIMPLEPBX_ASTERISK_KEYS_DIR: /etc/asterisk/keys
+      SIMPLEPBX_ACME_STATE_DIR: /var/lib/simplepbx-acme
       SIMPLEPBX_SOUNDS_DIR: /var/lib/asterisk/sounds/custom
       SIMPLEPBX_MOH_DIR: /var/lib/asterisk/moh
       SIMPLEPBX_VOICEMAIL_DIR: /var/spool/asterisk/voicemail
@@ -79,6 +81,8 @@ services:
     volumes:
       - simplepbx-data:/data
       - asterisk-simplepbx-conf:/etc/asterisk/simplepbx
+      - asterisk-keys:/etc/asterisk/keys:ro
+      - acme-state:/var/lib/simplepbx-acme
       - asterisk-sounds-custom:/var/lib/asterisk/sounds/custom
       - asterisk-moh:/var/lib/asterisk/moh
       - asterisk-voicemail:/var/spool/asterisk/voicemail
@@ -89,8 +93,32 @@ services:
       retries: 3
       start_period: 30s
 
+  acme:
+    image: ghcr.io/dqmme/simplepbx-acme:${SIMPLEPBX_VERSION:-latest}
+    # Optional DNS-01 TLS certificate manager. Enable with: docker compose --profile acme up -d
+    profiles: ["acme"]
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    pids_limit: 128
+    mem_limit: 256m
+    environment:
+      TZ: ${TZ:-Europe/Berlin}
+    volumes:
+      - acme-state:/var/lib/simplepbx-acme
+      - asterisk-keys:/etc/asterisk/keys
+
 volumes:
   simplepbx-data:
+  acme-state:
   asterisk-simplepbx-conf:
   asterisk-keys:
   asterisk-sounds-custom:

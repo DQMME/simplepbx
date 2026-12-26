@@ -96,6 +96,7 @@ object ExtensionsTable : Table("extensions") {
     val password = text("password")
     val endpointType = varchar("endpoint_type", 16).default("BOTH")
     val codecs = varchar("codecs", 100).default("opus,g722,alaw,ulaw")
+    val mediaEncryption = varchar("media_encryption", 16).default("none")
     val ringTimeout = integer("ring_timeout").default(30)
     val voicemailEnabled = bool("voicemail_enabled").default(true)
     val voicemailPin = varchar("voicemail_pin", 20).default("")
@@ -282,11 +283,29 @@ object CdrRecordsTable : Table("cdr_records") {
     }
 }
 
+object AcmeSettingsTable : Table("acme_settings") {
+    val id = integer("id")
+    val enabled = bool("enabled").default(false)
+    val domain = varchar("domain", 253).default("")
+    val extraDomains = text("extra_domains").default("")
+    val email = varchar("email", 160).default("")
+    val provider = varchar("provider", 40).default("netcup")
+    val dnsHook = varchar("dns_hook", 64).default("dns_netcup")
+    val staging = bool("staging").default(false)
+    val dnsSleepSeconds = integer("dns_sleep_seconds").default(300)
+    val caServer = varchar("ca_server", 32).default("letsencrypt")
+    val autoRenew = bool("auto_renew").default(true)
+    val credentialsEncrypted = text("credentials_encrypted").default("")
+    val updatedAt = text("updated_at").default("")
+    override val primaryKey = PrimaryKey(id)
+}
+
 val AllTables = arrayOf(
     AdminUsersTable,
     AdminPasskeysTable,
     AdminRecoveryCodesTable,
     SystemSettingsTable,
+    AcmeSettingsTable,
     SipTrunksTable,
     ExtensionsTable,
     InboundRoutesTable,

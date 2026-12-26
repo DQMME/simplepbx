@@ -5,3 +5,6 @@ services:
   simplepbx:
     build: .
     pull_policy: build
+  acme:
+    build: ./docker/acme
+    pull_policy: build

@@ -24,6 +24,70 @@ function clearTimers(): void {
   }
 }
 
+export function enhanceOpusSdp(sdp: string): string {
+  const lines = sdp.split('\r\n')
+  let opusPayload: string | null = null
+  for (const line of lines) {
+    const match = /^a=rtpmap:(\d+)\s+opus\/48000/i.exec(line)
+    if (match) {
+      opusPayload = match[1] ?? null
+      break
+    }
+  }
+  if (!opusPayload) return sdp
+
+  const desiredParams: Array<[string, string]> = [
+    ['useinbandfec', '1'],
+    ['usedtx', '0'],
+    ['maxaveragebitrate', '64000'],
+    ['maxplaybackrate', '48000'],
+    ['sprop-maxcapturerate', '48000'],
+  ]
+  const fmtpPrefix = `a=fmtp:${opusPayload} `
+  let updatedFmtp = false
+  const nextLines = lines.map((line) => {
+    if (!line.startsWith(fmtpPrefix)) return line
+    updatedFmtp = true
+    const existing = line.slice(fmtpPrefix.length).trim()
+    const pairs = new Map<string, string>()
+    if (existing) {
+      for (const token of existing.split(';')) {
+        const idx = token.indexOf('=')
+        if (idx > 0) {
+          pairs.set(token.slice(0, idx).trim().toLowerCase(), token.slice(idx + 1).trim())
+        }
+      }
+    }
+    for (const [key, val] of desiredParams) {
+      pairs.set(key, val)
+    }
+    const serialized = Array.from(pairs.entries())
+      .map(([k, v]) => `${k}=${v}`)
+      .join(';')
+    return `${fmtpPrefix}${serialized}`
+  })
+
+  if (!updatedFmtp) {
+    const rtpmapIdx = nextLines.findIndex((line) => /^a=rtpmap:\d+\s+opus\/48000/i.test(line))
+    if (rtpmapIdx >= 0) {
+      const serialized = desiredParams.map(([k, v]) => `${k}=${v}`).join(';')
+      nextLines.splice(rtpmapIdx + 1, 0, `${fmtpPrefix}${serialized}`)
+    }
+  }
+  return nextLines.join('\r\n')
+}
+
+const HD_AUDIO_CONSTRAINTS: MediaStreamConstraints = {
+  audio: {
+    echoCancellation: true,
+    noiseSuppression: true,
+    autoGainControl: true,
+    sampleRate: { ideal: 48000 },
+    channelCount: { ideal: 1 },
+  },
+  video: false,
+}
+
 function attachRemoteAudio(session: RTCSession): void {
   const bindTracks = (pc: RTCPeerConnection) => {
     pc.addEventListener('track', (event: RTCTrackEvent) => {
@@ -87,6 +151,15 @@ export function useWebRtcSoftphone() {
         store.callState = 'outgoing'
       }
     })
+
+    ;(session as unknown as { on(event: 'sdp', handler: (e: { sdp: string }) => void): void }).on(
+      'sdp',
+      (event) => {
+        if (event.sdp && event.sdp.includes('opus/48000')) {
+          event.sdp = enhanceOpusSdp(event.sdp)
+        }
+      },
+    )
 
     session.on('accepted', () => {
       store.callState = 'active'
@@ -277,7 +350,7 @@ export function useWebRtcSoftphone() {
 
     try {
       const session = uaInstance.call(rawTarget, {
-        mediaConstraints: { audio: true, video: false },
+        mediaConstraints: HD_AUDIO_CONSTRAINTS,
         pcConfig: buildRtcConfig(),
       })
       // Fallback only if JsSIP didn't fire newRTCSession synchronously.
@@ -296,7 +369,7 @@ export function useWebRtcSoftphone() {
     if (!activeSession || store.callState !== 'incoming') return
     try {
       activeSession.answer({
-        mediaConstraints: { audio: true, video: false },
+        mediaConstraints: HD_AUDIO_CONSTRAINTS,
         pcConfig: buildRtcConfig(),
       })
       store.openDrawer()

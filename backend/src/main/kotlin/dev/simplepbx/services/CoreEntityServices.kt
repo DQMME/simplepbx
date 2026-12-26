@@ -140,6 +140,7 @@ class ExtensionService(
     private val liveState: LiveStateService,
 ) {
     private val allowedTypes = setOf("SIP", "WEBRTC", "BOTH")
+    private val allowedMediaEncryption = setOf("none", "sdes")
 
     suspend fun list(): List<ExtensionDto> {
         val liveByNum = liveState.state.value.endpoints.associateBy { it.number }
@@ -219,6 +220,10 @@ class ExtensionService(
         if (epType !in allowedTypes) throw ApiException.BadRequest("endpointType must be SIP, WEBRTC, or BOTH")
         val password = if (req.password.isBlank()) generateSafeSipSecret() else AsteriskSanitizer.validatePassword(req.password)
         val codecs = AsteriskSanitizer.validateCodecList(req.codecs)
+        val mediaEncryption = req.mediaEncryption.trim().lowercase().ifBlank { "none" }
+        if (mediaEncryption !in allowedMediaEncryption) {
+            throw ApiException.BadRequest("mediaEncryption must be 'none' or 'sdes'")
+        }
         if (req.ringTimeout !in 5..120) throw ApiException.BadRequest("ringTimeout must be between 5 and 120")
         val vmPin = if (req.voicemailPin.isBlank()) {
             if (req.voicemailEnabled) generateSafeVoicemailPin() else ""
@@ -246,6 +251,7 @@ class ExtensionService(
                 it[ExtensionsTable.password] = password
                 it[ExtensionsTable.endpointType] = epType
                 it[ExtensionsTable.codecs] = codecs
+                it[ExtensionsTable.mediaEncryption] = mediaEncryption
                 it[ExtensionsTable.ringTimeout] = req.ringTimeout
                 it[ExtensionsTable.voicemailEnabled] = req.voicemailEnabled
                 it[ExtensionsTable.voicemailPin] = vmPin
@@ -273,6 +279,10 @@ class ExtensionService(
         val epType = req.endpointType.uppercase()
         if (epType !in allowedTypes) throw ApiException.BadRequest("endpointType must be SIP, WEBRTC, or BOTH")
         val codecs = AsteriskSanitizer.validateCodecList(req.codecs)
+        val mediaEncryption = req.mediaEncryption.trim().lowercase().ifBlank { "none" }
+        if (mediaEncryption !in allowedMediaEncryption) {
+            throw ApiException.BadRequest("mediaEncryption must be 'none' or 'sdes'")
+        }
         if (req.ringTimeout !in 5..120) throw ApiException.BadRequest("ringTimeout must be between 5 and 120")
         val vmPin = AsteriskSanitizer.validatePin(req.voicemailPin, "voicemailPin")
         val vmEmail = AsteriskSanitizer.validateEmail(req.voicemailEmail, "voicemailEmail")
@@ -309,6 +319,7 @@ class ExtensionService(
                 it[ExtensionsTable.password] = newPassword
                 it[ExtensionsTable.endpointType] = epType
                 it[ExtensionsTable.codecs] = codecs
+                it[ExtensionsTable.mediaEncryption] = mediaEncryption
                 it[ExtensionsTable.ringTimeout] = req.ringTimeout
                 it[ExtensionsTable.voicemailEnabled] = req.voicemailEnabled
                 it[ExtensionsTable.voicemailPin] = newVmPin
@@ -351,6 +362,7 @@ class ExtensionService(
             hasPassword = this[ExtensionsTable.password].isNotEmpty(),
             endpointType = this[ExtensionsTable.endpointType],
             codecs = this[ExtensionsTable.codecs],
+            mediaEncryption = this[ExtensionsTable.mediaEncryption],
             ringTimeout = this[ExtensionsTable.ringTimeout],
             voicemailEnabled = this[ExtensionsTable.voicemailEnabled],
             voicemailPin = "",

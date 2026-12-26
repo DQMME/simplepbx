@@ -207,13 +207,28 @@ fi
 if [ ! -e "${SIMPLEPBX_CONF_DIR}/voicemail_simplepbx.conf" ]; then
     cat > "${SIMPLEPBX_CONF_DIR}/voicemail_simplepbx.conf" <<EOF
 [general]
-format=wav
+format=wav16|wav
 serveremail=simplepbx
 attach=yes
 maxsecs=180
 minsecs=3
 maxsilence=2
 maxlogins=3
+EOF
+fi
+
+if [ ! -s "${SIMPLEPBX_CONF_DIR}/codecs_simplepbx.conf" ]; then
+    cat > "${SIMPLEPBX_CONF_DIR}/codecs_simplepbx.conf" <<EOF
+[opus]
+type=opus
+max_bandwidth=full
+max_playback_rate=48000
+bitrate=auto
+fec=yes
+cbr=no
+dtx=no
+packet_loss=5
+complexity=10
 EOF
 fi
 
@@ -239,6 +254,7 @@ priv_key_file=/etc/asterisk/keys/asterisk.key
 ca_list_file=/etc/ssl/certs/ca-certificates.crt
 verify_server=yes
 method=tlsv1_2
+allow_reload=yes
 
 [transport-ws]
 type=transport
@@ -262,27 +278,51 @@ for inc in \
     confbridge_simplepbx.conf \
     rtp_simplepbx.conf \
     http_simplepbx.conf \
-    res_parking_simplepbx.conf
+    res_parking_simplepbx.conf \
+    codecs_simplepbx.conf
 do
     if [ ! -e "${SIMPLEPBX_CONF_DIR}/${inc}" ]; then
         : > "${SIMPLEPBX_CONF_DIR}/${inc}"
     fi
 done
 
-# Migrate existing generated configs from method=default (TLS 1.0 in Asterisk 22) to method=tlsv1_2.
-if [ -f "${SIMPLEPBX_CONF_DIR}/pjsip_simplepbx.conf" ] && [ ! -L "${SIMPLEPBX_CONF_DIR}/pjsip_simplepbx.conf" ] && grep -qx 'method=default' "${SIMPLEPBX_CONF_DIR}/pjsip_simplepbx.conf"; then
-    trap cleanup_tmp EXIT INT TERM
-    TMP_DIR="$(mktemp -d)"
-    chmod 700 "${TMP_DIR}"
-    PJSIP_TMP="${TMP_DIR}/pjsip_simplepbx.conf"
-    sed 's/^method=default$/method=tlsv1_2/' "${SIMPLEPBX_CONF_DIR}/pjsip_simplepbx.conf" > "${PJSIP_TMP}"
-    chown asterisk:asterisk "${PJSIP_TMP}"
-    chmod 660 "${PJSIP_TMP}"
-    mv "${PJSIP_TMP}" "${SIMPLEPBX_CONF_DIR}/pjsip_simplepbx.conf"
-    rm -rf "${TMP_DIR}"
-    TMP_DIR=""
-    trap - EXIT INT TERM
-    echo "Migrated pjsip_simplepbx.conf TLS method from default to tlsv1_2"
+# Migrate existing generated configs from method=default (TLS 1.0 in Asterisk 22) to method=tlsv1_2
+# and enable allow_reload=yes on [transport-tls] so cert renewals rebind port 5061 cleanly.
+if [ -f "${SIMPLEPBX_CONF_DIR}/pjsip_simplepbx.conf" ] && [ ! -L "${SIMPLEPBX_CONF_DIR}/pjsip_simplepbx.conf" ]; then
+    needs_tls_migration=0
+    if grep -qx 'method=default' "${SIMPLEPBX_CONF_DIR}/pjsip_simplepbx.conf"; then
+        needs_tls_migration=1
+    elif grep -qx '\[transport-tls\]' "${SIMPLEPBX_CONF_DIR}/pjsip_simplepbx.conf" && ! awk '/^\[transport-tls\]$/{in_tls=1; next} /^\[/{in_tls=0} in_tls && /^allow_reload=yes$/{found=1} END{exit (found ? 0 : 1)}' "${SIMPLEPBX_CONF_DIR}/pjsip_simplepbx.conf"; then
+        needs_tls_migration=1
+    fi
+    if [ "${needs_tls_migration}" -eq 1 ]; then
+        trap cleanup_tmp EXIT INT TERM
+        TMP_DIR="$(mktemp -d)"
+        chmod 700 "${TMP_DIR}"
+        PJSIP_TMP="${TMP_DIR}/pjsip_simplepbx.conf"
+        awk '
+            /^\[transport-tls\]$/ { in_tls=1; has_reload=0; print; next }
+            /^\[/ {
+                if (in_tls && !has_reload) { print "allow_reload=yes" }
+                in_tls=0
+                print
+                next
+            }
+            {
+                if ($0 == "method=default") { print "method=tlsv1_2"; next }
+                if (in_tls && $0 ~ /^allow_reload=/) { has_reload=1; print "allow_reload=yes"; next }
+                print
+            }
+            END { if (in_tls && !has_reload) { print "allow_reload=yes" } }
+        ' "${SIMPLEPBX_CONF_DIR}/pjsip_simplepbx.conf" > "${PJSIP_TMP}"
+        chown asterisk:asterisk "${PJSIP_TMP}"
+        chmod 660 "${PJSIP_TMP}"
+        mv "${PJSIP_TMP}" "${SIMPLEPBX_CONF_DIR}/pjsip_simplepbx.conf"
+        rm -rf "${TMP_DIR}"
+        TMP_DIR=""
+        trap - EXIT INT TERM
+        echo "Migrated pjsip_simplepbx.conf TLS transport to method=tlsv1_2 and allow_reload=yes"
+    fi
 fi
 
 # Ensure ownership and setgid group permissions so asterisk and simplepbx share volumes cleanly.
@@ -318,5 +358,31 @@ chmod 600 "${KEY_FILE}"
 
 # Ensure voicemail/recordings created by Asterisk remain group-readable/writable by simplepbx.
 umask 007
+
+# Watch asterisk.pem/asterisk.key for external/ACME renewals and reload PJSIP live without downtime.
+tls_cert_watcher() {
+    last_fp=""
+    if [ -f "${CERT_FILE}" ] && [ ! -L "${CERT_FILE}" ] && [ -f "${KEY_FILE}" ] && [ ! -L "${KEY_FILE}" ]; then
+        last_fp="$(sha256sum "${CERT_FILE}" "${KEY_FILE}" 2>/dev/null || true)"
+    fi
+    while true; do
+        sleep 15
+        if [ ! -s "${CERT_FILE}" ] || [ -L "${CERT_FILE}" ] || [ ! -s "${KEY_FILE}" ] || [ -L "${KEY_FILE}" ]; then
+            continue
+        fi
+        cur_fp="$(sha256sum "${CERT_FILE}" "${KEY_FILE}" 2>/dev/null || true)"
+        if [ -n "${cur_fp}" ] && [ "${cur_fp}" != "${last_fp}" ]; then
+            pub_cert="$(openssl x509 -in "${CERT_FILE}" -pubkey -noout 2>/dev/null || true)"
+            pub_key="$(openssl pkey -in "${KEY_FILE}" -pubout 2>/dev/null || true)"
+            if [ -n "${pub_cert}" ] && [ "${pub_cert}" = "${pub_key}" ]; then
+                if asterisk -rx "module reload res_pjsip.so" >/dev/null 2>&1; then
+                    echo "Reloaded res_pjsip.so after TLS certificate update"
+                    last_fp="${cur_fp}"
+                fi
+            fi
+        fi
+    done
+}
+tls_cert_watcher &
 
 exec /usr/sbin/asterisk -f -U asterisk -G asterisk

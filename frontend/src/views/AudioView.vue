@@ -298,7 +298,10 @@ onMounted(() => {
           <tbody>
             <tr v-for="file in audioFiles" :key="file.id">
               <td>
-                <div class="font-medium text-ink">{{ file.name }}</div>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="font-medium text-ink">{{ file.name }}</span>
+                  <StatusBadge v-if="file.highRes" label="HD 48 kHz" tone="emerald" mono />
+                </div>
                 <div v-if="file.sizeBytes" class="font-mono text-[11px] text-ink-subtle tabular-nums">
                   {{ formatBytes(file.sizeBytes) }}
                 </div>

@@ -146,6 +146,11 @@
     "passwordMinLength": "Password must be at least 8 characters.",
     "externalIp": "External IP address",
     "externalIpHint": "Public IPv4 address of this server (e.g. via 'curl -4 ifconfig.me'). Required in Docker bridge mode, on a VPS, or behind NAT — otherwise calls have one-way or no audio.",
+    "externalIpDetecting": "Detecting automatically…",
+    "externalIpDetected": "Auto-detected ({source})",
+    "externalIpNotDetected": "Could not auto-detect — please enter manually.",
+    "externalIpImportant": "Important: verify that this is your server's actual public IPv4 address. With a wrong or empty IP, calls will ring and connect with one-way or no audio.",
+    "redetectIp": "Detect",
     "localNetworks": "Local networks (CIDR)",
     "localNetworksHint": "Comma-separated subnets, e.g. 192.168.0.0/16, 10.0.0.0/8.",
     "sipDomain": "SIP domain / hostname",
@@ -308,6 +313,8 @@
       "mode": "Endpoint mode",
       "sipPassword": "SIP password",
       "sipPasswordHint": "Leave blank on edit to keep existing password.",
+      "mediaEncryptionSdes": "SRTP (SDES — for SIP-TLS 5061)",
+      "mediaEncryptionHint": "Encrypts audio for classic SIP phones/apps (e.g. Linphone with TLS). WebRTC always uses DTLS-SRTP.",
       "callerIdName": "Caller ID name",
       "callerIdNumber": "Caller ID number",
       "callerIdNumberPlaceholder": "e.g. 49613212345",
@@ -671,7 +678,7 @@
     "subtitle": "Upload greetings, announcements, and Music on Hold tracks.",
     "uploadTitle": "Upload audio file",
     "dropHint": "Drop an audio file here or click to browse",
-    "convertHint": "WAV, MP3, OGG, or FLAC — automatically converted to Asterisk-ready 8 kHz mono WAV.",
+    "convertHint": "WAV, MP3, OGG, or FLAC — automatically transcoded to studio-grade 48 kHz Opus, 16 kHz G.722, and 8 kHz G.711 using SoXR & EBU R128 loudness normalization.",
     "nameLabel": "Display name",
     "categoryLabel": "Category",
     "mohClassLabel": "Music on Hold class",
@@ -699,6 +706,7 @@
     "subtitle": "Configure network/NAT, preview generated Asterisk configs, inspect diagnostics, and manage backups.",
     "tabs": {
       "network": "Network & NAT",
+      "tls": "TLS & Certificate",
       "config": "Config Preview",
       "diagnostics": "Diagnostics",
       "backup": "Backup & Restore",
@@ -727,6 +735,73 @@
       "autoApplyHint": "When disabled, edits are queued and applied manually from the top bar.",
       "recordingEnabled": "Enable call recording",
       "cdrRetentionDays": "CDR retention (days)"
+    },
+    "tls": {
+      "cert": {
+        "title": "Active SIP-TLS Certificate",
+        "subject": "Domain (CN)",
+        "issuer": "Issuer",
+        "validUntil": "Valid until",
+        "daysRemaining": "Remaining",
+        "sans": "SAN domains",
+        "fingerprint": "SHA-256 fingerprint",
+        "valid": "Valid",
+        "selfSigned": "Self-signed",
+        "staging": "Staging test",
+        "expiringSoon": "Expiring soon",
+        "expired": "Expired",
+        "missing": "Missing",
+        "missingHint": "No certificate found at /etc/asterisk/keys/asterisk.pem yet."
+      },
+      "worker": {
+        "title": "ACME Container (DNS-01)",
+        "offline": "Offline",
+        "offlineTitle": "The optional ACME container is not running. Start it with:",
+        "idle": "Ready",
+        "running": "Running…",
+        "success": "Success",
+        "error": "Error",
+        "version": "acme.sh version",
+        "hooks": "DNS hooks",
+        "lastRun": "Last run",
+        "lastSuccess": "Last success",
+        "autoReloadNote": "Asterisk watches asterisk.pem/asterisk.key automatically and reloads PJSIP live after renewal without dropping calls."
+      },
+      "form": {
+        "title": "Automated Certificate Management (DNS-01)",
+        "subtitle": "Issues and renews Let's Encrypt certificates via DNS API — zero conflict with port 80 / Traefik.",
+        "autoRenew": "Auto-renew",
+        "staging": "Staging (test mode)",
+        "domain": "Primary domain",
+        "domainHint": "FQDN or wildcard, e.g. pbx.example.com or *.example.com.",
+        "email": "Notification email",
+        "extraDomains": "Additional SAN domains",
+        "caServer": "Certificate authority (CA)",
+        "dnsSleep": "DNS sleep (sec)",
+        "provider": "DNS provider",
+        "dnsHook": "acme.sh DNS hook",
+        "saved": "Saved",
+        "willClear": "Will remove",
+        "keepStored": "Stored (leave blank to keep)",
+        "customEnvTitle": "Custom API environment variables",
+        "customEnvHint": "Key/value pairs matching the acme.sh wiki documentation for the selected hook."
+      },
+      "guide": {
+        "title": "Setup Guide: {provider}",
+        "docsLink": "acme.sh docs"
+      },
+      "actions": {
+        "reloadTls": "Reload Asterisk TLS",
+        "reloaded": "Asterisk PJSIP TLS reloaded.",
+        "stagingTest": "Staging Test",
+        "issueNow": "Issue Certificate",
+        "renewNow": "Renew Now",
+        "triggered": "Request queued for the ACME container."
+      },
+      "logs": {
+        "title": "ACME Log (tokens/secrets redacted)",
+        "empty": "No ACME runs logged yet."
+      }
     },
     "config": {
       "title": "Generated Asterisk Configuration",

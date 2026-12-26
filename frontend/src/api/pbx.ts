@@ -1,5 +1,9 @@
 import { apiClient, buildQueryString } from '@/api/client'
 import type {
+  AcmeConfig,
+  AcmeOverview,
+  AcmeProvider,
+  AcmeTriggerPayload,
   AudioFile,
   AuthStatus,
   AuthUserResponse,
@@ -13,6 +17,7 @@ import type {
   ConfigPreview,
   ConfigStatus,
   DashboardSummary,
+  DetectedNetwork,
   Extension,
   ExtensionCredentials,
   ExtensionInput,
@@ -55,6 +60,7 @@ import type {
   TrunkTestRequest,
   TrunkTestResponse,
   TwoFactorStatus,
+  UpdateAcmeConfigPayload,
   VoicemailMessage,
   WebAuthnAssertionCredential,
   WebAuthnRegistrationCredential,
@@ -67,6 +73,8 @@ export const pbxApi = {
   authStatus: () => apiClient.get<AuthStatus>('/api/auth/status', { skipUnauthorizedRedirect: true }),
   setup: (payload: SetupPayload) =>
     apiClient.post<AuthUserResponse>('/api/auth/setup', payload, { skipUnauthorizedRedirect: true }),
+  detectSetupNetwork: () =>
+    apiClient.get<DetectedNetwork>('/api/auth/setup/network', { skipUnauthorizedRedirect: true }),
   login: (payload: LoginPayload) =>
     apiClient.post<LoginResponse>('/api/auth/login', payload, { skipUnauthorizedRedirect: true }),
   verifyTwoFactorTotp: (payload: { challengeToken: string; code?: string; recoveryCode?: string }) =>
@@ -252,7 +260,13 @@ export const pbxApi = {
 
   // Settings & System
   getSettings: () => apiClient.get<PbxSettings>('/api/settings'),
+  detectExternalIp: () => apiClient.get<DetectedNetwork>('/api/settings/detect-ip'),
   updateSettings: (payload: PbxSettingsInput) => apiClient.put<PbxSettings>('/api/settings', payload),
+  listAcmeProviders: () => apiClient.get<AcmeProvider[]>('/api/acme/providers'),
+  getAcmeStatus: () => apiClient.get<AcmeOverview>('/api/acme/status'),
+  updateAcmeConfig: (payload: UpdateAcmeConfigPayload) => apiClient.put<AcmeConfig>('/api/acme/config', payload),
+  triggerAcme: (payload: AcmeTriggerPayload) => apiClient.post<AcmeOverview>('/api/acme/trigger', payload),
+  reloadAcmeTls: () => apiClient.post<OkResponse>('/api/acme/reload'),
   getDiagnostics: () => apiClient.get<SystemDiagnostics>('/api/system/diagnostics'),
   downloadBackup: () =>
     apiClient.downloadBlob('/api/system/backup', 'simplepbx-backup.tar.gz', { method: 'POST' }),

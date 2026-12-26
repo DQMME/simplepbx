@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { Check, Sun, Moon } from 'lucide-vue-next'
+import { Check, Sun, Moon, RefreshCw } from 'lucide-vue-next'
 import BrandLogo from '@/components/common/BrandLogo.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useThemeStore } from '@/stores/theme'
@@ -20,6 +20,10 @@ const toast = useToastStore()
 
 const step = ref<1 | 2 | 3>(1)
 const error = ref('')
+const detectingIp = ref(false)
+const detectedIpSource = ref<string | null>(null)
+const externalIpTouched = ref(false)
+const autoDetectAttempted = ref(false)
 
 const form = reactive({
   username: 'admin',
@@ -46,6 +50,32 @@ function switchLanguage(lang: LocaleCode): void {
   form.language = lang
   setAppLocale(lang)
 }
+
+async function detectServerIp(force = false): Promise<void> {
+  detectingIp.value = true
+  try {
+    const res = await pbxApi.detectSetupNetwork()
+    autoDetectAttempted.value = true
+    if (res.externalIp) {
+      detectedIpSource.value = res.source ?? null
+      if (force || !externalIpTouched.value || !form.externalIp.trim()) {
+        form.externalIp = res.externalIp
+      }
+    } else if (force) {
+      detectedIpSource.value = null
+      toast.warning(t('auth.externalIpNotDetected'))
+    }
+  } catch {
+    autoDetectAttempted.value = true
+    if (force) toast.warning(t('auth.externalIpNotDetected'))
+  } finally {
+    detectingIp.value = false
+  }
+}
+
+onMounted(() => {
+  void detectServerIp(false)
+})
 
 function nextStep(): void {
   error.value = ''
@@ -296,17 +326,55 @@ async function finishSetup(): Promise<void> {
               <p class="pbx-hint">{{ t('auth.sipDomainHint') }}</p>
             </div>
             <div>
-              <label for="setup-ext-ip" class="pbx-label">
-                {{ t('auth.externalIp') }}
-              </label>
-              <input
-                id="setup-ext-ip"
-                v-model="form.externalIp"
-                type="text"
-                class="pbx-input font-mono tabular-nums"
-                placeholder="203.0.113.10"
-              />
+              <div class="mb-1 flex flex-wrap items-center justify-between gap-2">
+                <label for="setup-ext-ip" class="text-sm font-medium text-ink">
+                  {{ t('auth.externalIp') }}
+                </label>
+                <span
+                  v-if="detectingIp"
+                  class="text-[11px] font-medium text-ink-subtle"
+                >
+                  {{ t('auth.externalIpDetecting') }}
+                </span>
+                <span
+                  v-else-if="detectedIpSource"
+                  class="text-[11px] font-medium text-emerald-700 dark:text-emerald-400"
+                >
+                  {{ t('auth.externalIpDetected', { source: detectedIpSource }) }}
+                </span>
+                <span
+                  v-else-if="autoDetectAttempted && !form.externalIp.trim()"
+                  class="text-[11px] font-medium text-amber-700 dark:text-amber-400"
+                >
+                  {{ t('auth.externalIpNotDetected') }}
+                </span>
+              </div>
+              <div class="flex gap-2">
+                <input
+                  id="setup-ext-ip"
+                  v-model="form.externalIp"
+                  type="text"
+                  class="pbx-input flex-1 font-mono tabular-nums"
+                  placeholder="203.0.113.10"
+                  @input="externalIpTouched = true"
+                />
+                <button
+                  type="button"
+                  class="pbx-btn pbx-btn-secondary shrink-0 px-3 text-xs"
+                  :disabled="detectingIp"
+                  @click="detectServerIp(true)"
+                >
+                  <RefreshCw class="h-3.5 w-3.5 shrink-0" :class="detectingIp ? 'animate-spin' : ''" />
+                  {{ t('auth.redetectIp') }}
+                </button>
+              </div>
               <p class="pbx-hint">{{ t('auth.externalIpHint') }}</p>
+              <div
+                role="note"
+                class="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300"
+              >
+                {{ t('auth.externalIpImportant') }}
+              </div>
             </div>
             <div>
               <label for="setup-local-nets" class="pbx-label">{{ t('auth.localNetworks') }}</label>

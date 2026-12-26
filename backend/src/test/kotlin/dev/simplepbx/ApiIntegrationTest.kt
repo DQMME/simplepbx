@@ -6,7 +6,14 @@ import dev.simplepbx.config.AppConfig
 import dev.simplepbx.db.CdrRecordsTable
 import dev.simplepbx.db.DatabaseFactory
 import dev.simplepbx.db.ExtensionsTable
+import dev.simplepbx.domain.AcmeConfigDto
+import dev.simplepbx.domain.AcmeOverviewDto
+import dev.simplepbx.domain.AcmeProviderDto
+import dev.simplepbx.domain.AcmeTriggerRequest
 import dev.simplepbx.domain.AuthStatusResponse
+import dev.simplepbx.domain.DetectedNetworkDto
+import dev.simplepbx.domain.UpdateAcmeConfigRequest
+import dev.simplepbx.services.AudioService
 import dev.simplepbx.domain.ChangePasswordRequest
 import dev.simplepbx.domain.ConferenceDto
 import dev.simplepbx.domain.ConferenceRequest
@@ -121,6 +128,8 @@ class ApiIntegrationTest {
         port = 8080,
         dataDir = tempDir,
         asteriskConfDir = tempDir.resolve("asterisk/simplepbx"),
+        asteriskKeysDir = tempDir.resolve("asterisk/keys"),
+        acmeStateDir = tempDir.resolve("acme"),
         soundsDir = tempDir.resolve("asterisk/sounds/custom"),
         mohDir = tempDir.resolve("asterisk/moh"),
         voicemailDir = tempDir.resolve("asterisk/voicemail"),
@@ -136,6 +145,7 @@ class ApiIntegrationTest {
         asteriskHttpPort = 8088,
         asteriskAmiEnabled = false,
         rateLimitMax = rateLimitMax,
+        detectPublicIp = false,
     )
 
     @Test
@@ -154,6 +164,12 @@ class ApiIntegrationTest {
         val statusBefore = client.get("/api/auth/status").body<AuthStatusResponse>()
         assertTrue(statusBefore.setupRequired)
         assertFalse(statusBefore.authenticated)
+
+        // Setup network auto-detection is available before initial setup completes
+        val setupNetResp = client.get("/api/auth/setup/network")
+        assertEquals(HttpStatusCode.OK, setupNetResp.status)
+        val setupNet = setupNetResp.body<DetectedNetworkDto>()
+        assertTrue(setupNet.detectedAt.isNotBlank())
 
         // Protected route rejects unauthenticated calls
         assertEquals(HttpStatusCode.Unauthorized, client.get("/api/extensions").status)
@@ -402,7 +418,7 @@ class ApiIntegrationTest {
 
         // Config preview REDACTS passwords & voicemail PINs, while tar.gz export keeps full credentials!
         val preview = client.get("/api/config/preview").body<ConfigPreviewDto>()
-        assertEquals(9, preview.files.size)
+        assertEquals(10, preview.files.size)
         val previewPjsip = preview.files.first { it.name == "pjsip_simplepbx.conf" }.content
         assertFalse(previewPjsip.contains("SuperSecretTrunkPassword"))
         assertFalse(previewPjsip.contains("SipPassword1"))
@@ -413,6 +429,7 @@ class ApiIntegrationTest {
         val exportBytes = client.get("/api/config/export").bodyAsBytes()
         val entries = listTarEntries(exportBytes)
         assertTrue("simplepbx/pjsip_simplepbx.conf" in entries)
+        assertTrue("simplepbx/codecs_simplepbx.conf" in entries)
         assertTrue("simplepbx/extensions_simplepbx.conf" in entries)
         assertTrue("README-NATIVE.md" in entries)
 
@@ -700,6 +717,11 @@ class ApiIntegrationTest {
                     while (rs.next()) trunkCols.add(rs.getString("name").lowercase())
                 }
                 assertTrue("media_encryption" in trunkCols)
+                val extCols = mutableSetOf<String>()
+                stmt.executeQuery("PRAGMA table_info(extensions);").use { rs ->
+                    while (rs.next()) extCols.add(rs.getString("name").lowercase())
+                }
+                assertTrue("media_encryption" in extCols)
             }
         }
 
@@ -880,6 +902,69 @@ class ApiIntegrationTest {
         assertFalse(final2fa.totpEnabled)
         assertEquals(0, final2fa.recoveryCodesRemaining)
         assertTrue(final2fa.passkeys.isEmpty())
+    }
+
+    @Test
+    fun `setup network endpoint locks down after setup and ACME routes mask secrets`() = testApplication {
+        val cfg = testConfig(rateLimitMax = 100)
+        application {
+            configureSimplePbx(cfg, NoopAmiGateway())
+        }
+        val client = createClient {
+            install(ContentNegotiation) { json(testJson) }
+            install(HttpCookies)
+        }
+
+        assertEquals(HttpStatusCode.OK, client.get("/api/auth/setup/network").status)
+        assertEquals(
+            HttpStatusCode.Created,
+            client.post("/api/auth/setup") {
+                header("X-SimplePBX-CSRF", "1")
+                contentType(ContentType.Application.Json)
+                setBody(SetupRequest("admin", "StrongPass1!", "Admin", "en"))
+            }.status,
+        )
+        assertEquals(HttpStatusCode.Forbidden, client.get("/api/auth/setup/network").status)
+        assertEquals(HttpStatusCode.OK, client.get("/api/settings/detect-ip").status)
+
+        val providers = client.get("/api/acme/providers").body<List<AcmeProviderDto>>()
+        assertEquals(listOf("netcup", "cloudflare", "hetzner", "ionos", "custom"), providers.map { it.id })
+
+        val secretToken = "hetzner-secret-token-value-xyz" // secret-scan:allow
+        val savedCfg = client.put("/api/acme/config") {
+            header("X-SimplePBX-CSRF", "1")
+            contentType(ContentType.Application.Json)
+            setBody(
+                UpdateAcmeConfigRequest(
+                    enabled = true,
+                    domain = "pbx.example.com",
+                    email = "ops@example.com",
+                    provider = "hetzner",
+                    dnsHook = "dns_hetznercloud",
+                    dnsSleepSeconds = 30,
+                    credentials = mapOf("HETZNER_TOKEN" to secretToken),
+                ),
+            )
+        }.body<AcmeConfigDto>()
+        assertEquals(listOf("HETZNER_TOKEN"), savedCfg.configuredCredentialKeys)
+
+        val statusBody = client.get("/api/acme/status").body<AcmeOverviewDto>()
+        assertEquals(listOf("HETZNER_TOKEN"), statusBody.config.configuredCredentialKeys)
+        assertFalse(statusBody.worker.online)
+        assertFalse(statusBody.toString().contains(secretToken))
+
+        val offlineResp = client.post("/api/acme/trigger") {
+            header("X-SimplePBX-CSRF", "1")
+            contentType(ContentType.Application.Json)
+            setBody(AcmeTriggerRequest(action = "issue", forceStaging = true))
+        }
+        assertEquals(HttpStatusCode.ServiceUnavailable, offlineResp.status)
+
+        // Verify 48 kHz WAV header builder
+        val wavHeader = AudioService.buildPcmWavHeader(dataSize = 96_000L, sampleRate = 48_000)
+        assertEquals(44, wavHeader.size)
+        assertEquals("RIFF", String(wavHeader, 0, 4, Charsets.US_ASCII))
+        assertEquals("WAVE", String(wavHeader, 8, 4, Charsets.US_ASCII))
     }
 
     private fun listTarEntries(gzipTarBytes: ByteArray): Set<String> {
