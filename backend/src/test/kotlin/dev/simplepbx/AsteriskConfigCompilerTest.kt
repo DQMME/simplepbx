@@ -59,6 +59,15 @@ class AsteriskConfigCompilerTest {
                     matchHosts = "172.28.0.20", codecs = "alaw,ulaw", dtmfMode = "rfc4733",
                     sendPai = false, trustIdInbound = true, qualifyFrequency = 0, enabled = true, notes = "",
                 ),
+                SipTrunkDto(
+                    id = 3, name = "sipgateTLS", providerPreset = "sipgate", authMode = "REGISTRATION",
+                    host = "sipgate.de", port = 5061, transport = "tls",
+                    username = "3990793t0", authUsername = "3990793t0", password = "secret", hasPassword = true,
+                    fromUser = "", fromDomain = "sipgate.de", contactUser = "",
+                    outboundProxy = "sip.sipgate.de", matchHosts = "", codecs = "g722,alaw,ulaw",
+                    dtmfMode = "rfc4733", mediaEncryption = "sdes", sendPai = true, trustIdInbound = true,
+                    qualifyFrequency = 60, enabled = true, notes = "",
+                ),
             ),
             extensions = listOf(
                 ExtensionDto(
@@ -167,6 +176,11 @@ class AsteriskConfigCompilerTest {
         assertTrue(pjsip.contains("endpoint=trunk-1"))
         assertTrue(pjsip.contains("dtmf_mode=rfc4733"))
         assertTrue(pjsip.contains("outbound_proxy=sip:sip-trunk.telekom.de\\;lr\\;transport=tcp"))
+        assertTrue(pjsip.contains("method=default"))
+        assertTrue(pjsip.contains("max_random_initial_delay=0"))
+        assertTrue(pjsip.contains("media_encryption=sdes"))
+        assertTrue(pjsip.contains("outbound_proxy=sip:sip.sipgate.de:5061\\;lr\\;transport=tls"))
+        assertTrue(pjsip.contains("[trunk-3-aor]\ntype=aor\ncontact=sip:sipgate.de:5061\noutbound_proxy=sip:sip.sipgate.de:5061\\;lr\\;transport=tls"))
         assertTrue(pjsip.contains("[trunk-2-identify]"))
         assertTrue(pjsip.contains("match=172.28.0.20"))
         assertTrue(pjsip.contains("external_media_address=203.0.113.10"))
@@ -225,7 +239,12 @@ class AsteriskConfigCompilerTest {
         assertTrue(conf.contains("start_muted=yes"))
 
         assertTrue(ProviderPresets.byId("telekom") != null)
-        assertTrue(ProviderPresets.byId("sipgate") != null)
+        val sipgatePreset = ProviderPresets.byId("sipgate")!!
+        assertEquals("sipgate.de", sipgatePreset.host)
+        assertEquals("sip.sipgate.de", sipgatePreset.outboundProxy)
+        assertEquals(5061, sipgatePreset.port)
+        assertEquals("tls", sipgatePreset.transport)
+        assertEquals("sdes", sipgatePreset.mediaEncryption)
         assertTrue(ProviderPresets.byId("easybell") != null)
         assertTrue(ProviderPresets.byId("1und1") != null)
         assertTrue(ProviderPresets.byId("fritzbox") != null)

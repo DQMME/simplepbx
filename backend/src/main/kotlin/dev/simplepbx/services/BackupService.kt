@@ -243,6 +243,7 @@ class BackupService(
                 if (missing.isNotEmpty()) {
                     throw ApiException.BadRequest("Backup database is missing required tables: ${missing.joinToString(",")}")
                 }
+                DatabaseFactory.ensureSchemaMigrations(conn)
             }
         }
     }

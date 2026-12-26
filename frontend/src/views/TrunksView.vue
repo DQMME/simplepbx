@@ -1,16 +1,29 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Plus, Pencil, Trash2, ChevronDown, ChevronUp, Network, RefreshCw } from 'lucide-vue-next'
+import {
+  Plus,
+  Pencil,
+  Trash2,
+  ChevronDown,
+  ChevronUp,
+  Network,
+  RefreshCw,
+  PlugZap,
+  CheckCircle2,
+  XCircle,
+  AlertTriangle,
+  Loader2,
+} from 'lucide-vue-next'
 import { pbxApi } from '@/api/pbx'
 import { useLiveStore } from '@/stores/live'
 import { usePbxStore } from '@/stores/pbx'
 import { useToastStore } from '@/stores/toast'
 import { useConfirm } from '@/composables/useConfirm'
 import SlideOver from '@/components/common/SlideOver.vue'
-import StatusBadge from '@/components/common/StatusBadge.vue'
+import StatusBadge, { type BadgeTone } from '@/components/common/StatusBadge.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
-import type { Trunk, TrunkInput, TrunkPreset } from '@/types/pbx'
+import type { Trunk, TrunkInput, TrunkPreset, TrunkTestResponse } from '@/types/pbx'
 
 const { t, locale } = useI18n()
 const live = useLiveStore()
@@ -26,6 +39,8 @@ const drawerOpen = ref(false)
 const editingId = ref<number | null>(null)
 const hasExistingPassword = ref(false)
 const showAdvanced = ref(false)
+const testing = ref(false)
+const testResult = ref<TrunkTestResponse | null>(null)
 const selectedPresetNote = computed(() => {
   const preset = presets.value.find((p) => p.id === form.providerPreset)
   if (!preset) return ''
@@ -49,6 +64,7 @@ const form = reactive<TrunkInput>({
   matchHosts: '',
   codecs: 'g722,alaw,ulaw',
   dtmfMode: 'rfc4733',
+  mediaEncryption: 'none',
   sendPai: true,
   trustIdInbound: true,
   qualifyFrequency: 60,
@@ -56,9 +72,29 @@ const form = reactive<TrunkInput>({
   notes: '',
 })
 
-function isOnlineStatus(status: string): boolean {
+watch(
+  () => form.transport,
+  (next, prev) => {
+    if (next === 'tls' && form.port === 5060) {
+      form.port = 5061
+    } else if ((next === 'udp' || next === 'tcp') && prev === 'tls' && form.port === 5061) {
+      form.port = 5060
+    }
+  },
+)
+
+function statusToneFor(status: string): BadgeTone {
   const s = status.toUpperCase()
-  return s === 'REGISTERED' || s === 'REACHABLE' || s === 'OK' || s === 'ONLINE'
+  if (s === 'REGISTERED' || s === 'REACHABLE' || s === 'OK' || s === 'ONLINE' || s === 'READY' || s === 'NONQUALIFIED') {
+    return 'emerald'
+  }
+  if (s === 'PENDING' || s === 'REGISTERING' || s === 'UNREGISTERED') {
+    return 'amber'
+  }
+  if (s === 'DISABLED') {
+    return 'zinc'
+  }
+  return 'rose'
 }
 
 function liveStatusFor(trunk: Trunk): string {
@@ -68,7 +104,11 @@ function liveStatusFor(trunk: Trunk): string {
 async function loadData(): Promise<void> {
   loading.value = true
   try {
-    const [list, presetList] = await Promise.all([pbxApi.listTrunks(), pbxApi.listTrunkPresets()])
+    const [list, presetList] = await Promise.all([
+      pbxApi.listTrunks(),
+      pbxApi.listTrunkPresets(),
+      live.refreshInitial(),
+    ])
     trunks.value = list
     pbx.trunks = list
     presets.value = presetList
@@ -93,15 +133,18 @@ function applyPreset(preset: TrunkPreset): void {
   form.fromDomain = preset.fromDomain
   form.codecs = preset.codecs || 'g722,alaw,ulaw'
   form.dtmfMode = preset.dtmfMode || 'rfc4733'
+  form.mediaEncryption = preset.mediaEncryption || 'none'
   form.sendPai = preset.sendPai
   form.trustIdInbound = preset.trustIdInbound
   form.qualifyFrequency = preset.qualifyFrequency
+  testResult.value = null
 }
 
 function openCreate(): void {
   editingId.value = null
   hasExistingPassword.value = false
   showAdvanced.value = false
+  testResult.value = null
   Object.assign(form, {
     name: '',
     providerPreset: 'generic',
@@ -119,6 +162,7 @@ function openCreate(): void {
     matchHosts: '',
     codecs: 'g722,alaw,ulaw',
     dtmfMode: 'rfc4733',
+    mediaEncryption: 'none',
     sendPai: true,
     trustIdInbound: true,
     qualifyFrequency: 60,
@@ -132,6 +176,7 @@ function openEdit(trunk: Trunk): void {
   editingId.value = trunk.id
   hasExistingPassword.value = trunk.hasPassword
   showAdvanced.value = false
+  testResult.value = null
   Object.assign(form, {
     name: trunk.name,
     providerPreset: trunk.providerPreset || 'generic',
@@ -149,6 +194,7 @@ function openEdit(trunk: Trunk): void {
     matchHosts: trunk.matchHosts,
     codecs: trunk.codecs,
     dtmfMode: trunk.dtmfMode,
+    mediaEncryption: trunk.mediaEncryption || 'none',
     sendPai: trunk.sendPai,
     trustIdInbound: trunk.trustIdInbound,
     qualifyFrequency: trunk.qualifyFrequency,
@@ -156,6 +202,47 @@ function openEdit(trunk: Trunk): void {
     notes: trunk.notes,
   })
   drawerOpen.value = true
+}
+
+async function runConnectionTest(): Promise<void> {
+  if (!form.host.trim()) {
+    toast.warning(t('trunks.test.missingFields'))
+    return
+  }
+  if (form.authMode === 'REGISTRATION') {
+    const hasPw = Boolean(form.password?.trim()) || (editingId.value != null && hasExistingPassword.value)
+    if (!form.username.trim() || !hasPw) {
+      toast.warning(t('trunks.test.missingFields'))
+      return
+    }
+  }
+  testing.value = true
+  testResult.value = null
+  try {
+    testResult.value = await pbxApi.testTrunk({
+      existingTrunkId: editingId.value,
+      authMode: form.authMode,
+      host: form.host.trim(),
+      port: form.port,
+      transport: form.transport,
+      username: form.username.trim(),
+      authUsername: form.authUsername.trim(),
+      password: form.password?.trim() ? form.password : null,
+      fromDomain: form.fromDomain.trim(),
+      outboundProxy: form.outboundProxy.trim(),
+      mediaEncryption: form.mediaEncryption || 'none',
+    })
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : t('trunks.test.failed'))
+  } finally {
+    testing.value = false
+  }
+}
+
+function stepLabel(step: string): string {
+  const key = `trunks.test.steps.${step}`
+  const translated = t(key)
+  return translated === key ? step : translated
 }
 
 async function saveTrunk(): Promise<void> {
@@ -176,6 +263,7 @@ async function saveTrunk(): Promise<void> {
     contactUser: form.contactUser.trim(),
     outboundProxy: form.outboundProxy.trim(),
     matchHosts: form.matchHosts.trim(),
+    mediaEncryption: form.mediaEncryption || 'none',
     notes: form.notes.trim(),
   }
   try {
@@ -185,6 +273,9 @@ async function saveTrunk(): Promise<void> {
     drawerOpen.value = false
     await loadData()
     void live.refreshConfigStatus()
+    setTimeout(() => {
+      void live.refreshInitial()
+    }, 2000)
   } catch (err) {
     toast.error(err instanceof Error ? err.message : t('common.saveFailed'))
   } finally {
@@ -269,6 +360,7 @@ onMounted(() => {
               <td class="font-mono text-xs text-ink-muted tabular-nums">
                 {{ trunk.host }}:{{ trunk.port }}
                 <span class="ml-1 uppercase text-ink-subtle">({{ trunk.transport }})</span>
+                <StatusBadge v-if="trunk.mediaEncryption === 'sdes'" label="SRTP" tone="emerald" mono class="ml-1.5" />
               </td>
               <td>
                 <StatusBadge
@@ -280,7 +372,7 @@ onMounted(() => {
               <td>
                 <StatusBadge
                   :label="liveStatusFor(trunk)"
-                  :tone="isOnlineStatus(liveStatusFor(trunk)) ? 'emerald' : 'rose'"
+                  :tone="statusToneFor(liveStatusFor(trunk))"
                   dot
                 />
               </td>
@@ -365,6 +457,26 @@ onMounted(() => {
           </div>
         </div>
 
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div>
+            <label class="pbx-label">{{ t('trunks.fields.outboundProxy') }}</label>
+            <input
+              v-model="form.outboundProxy"
+              type="text"
+              class="pbx-input font-mono text-xs"
+              :placeholder="t('trunks.fields.outboundProxyPlaceholder')"
+            />
+            <p class="pbx-hint">{{ t('trunks.fields.outboundProxyHint') }}</p>
+          </div>
+          <div>
+            <label class="pbx-label">{{ t('trunks.fields.mediaEncryption') }}</label>
+            <select v-model="form.mediaEncryption" class="pbx-input text-xs">
+              <option value="none">{{ t('trunks.fields.mediaEncryptionNone') }}</option>
+              <option value="sdes">{{ t('trunks.fields.mediaEncryptionSdes') }}</option>
+            </select>
+          </div>
+        </div>
+
         <div v-if="form.authMode === 'REGISTRATION'" class="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
             <label class="pbx-label">{{ t('trunks.fields.username') }}</label>
@@ -406,21 +518,17 @@ onMounted(() => {
           <div v-show="showAdvanced" class="space-y-4 border-t border-line p-4">
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <label class="pbx-label">{{ t('trunks.fields.outboundProxy') }}</label>
-                <input v-model="form.outboundProxy" type="text" class="pbx-input font-mono text-xs" />
-              </div>
-              <div>
                 <label class="pbx-label">{{ t('trunks.fields.codecs') }}</label>
                 <input v-model="form.codecs" type="text" class="pbx-input font-mono text-xs" />
+              </div>
+              <div>
+                <label class="pbx-label">{{ t('trunks.fields.fromDomain') }}</label>
+                <input v-model="form.fromDomain" type="text" class="pbx-input font-mono text-xs" />
               </div>
               <div>
                 <label class="pbx-label">{{ t('trunks.fields.fromUser') }}</label>
                 <input v-model="form.fromUser" type="text" class="pbx-input font-mono text-xs" />
                 <p class="pbx-hint">{{ t('trunks.fields.fromUserHint') }}</p>
-              </div>
-              <div>
-                <label class="pbx-label">{{ t('trunks.fields.fromDomain') }}</label>
-                <input v-model="form.fromDomain" type="text" class="pbx-input font-mono text-xs" />
               </div>
               <div>
                 <label class="pbx-label">{{ t('trunks.fields.dtmfMode') }}</label>
@@ -454,16 +562,76 @@ onMounted(() => {
           <input v-model="form.enabled" type="checkbox" class="h-4 w-4 accent-emerald-600" />
           {{ t('trunks.fields.enabled') }}
         </label>
+
+        <div
+          v-if="testResult"
+          class="space-y-2.5 rounded-lg border p-3.5 text-xs"
+          :class="
+            testResult.ok
+              ? 'border-emerald-200 bg-emerald-50 dark:border-emerald-500/30 dark:bg-emerald-500/10'
+              : 'border-rose-200 bg-rose-50 dark:border-rose-500/30 dark:bg-rose-500/10'
+          "
+        >
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2 font-semibold text-ink">
+              <CheckCircle2 v-if="testResult.ok" class="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+              <XCircle v-else class="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
+              <span>{{ testResult.ok ? t('trunks.test.passed') : t('trunks.test.failed') }}</span>
+            </div>
+            <div class="flex items-center gap-2 font-mono text-[11px] text-ink-muted tabular-nums">
+              <StatusBadge
+                v-if="testResult.sipStatusCode"
+                :label="`SIP ${testResult.sipStatusCode}`"
+                :tone="testResult.ok ? 'emerald' : 'rose'"
+                mono
+              />
+              <span>{{ testResult.totalDurationMs }} ms</span>
+            </div>
+          </div>
+          <ul class="space-y-1.5 border-t border-line/70 pt-2">
+            <li v-for="step in testResult.steps" :key="step.step" class="flex items-start gap-2">
+              <CheckCircle2
+                v-if="step.status === 'ok'"
+                class="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400"
+              />
+              <AlertTriangle
+                v-else-if="step.status === 'warn'"
+                class="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400"
+              />
+              <XCircle v-else class="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-600 dark:text-rose-400" />
+              <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-baseline justify-between gap-2">
+                  <span class="font-medium text-ink">{{ stepLabel(step.step) }}</span>
+                  <span class="font-mono text-[11px] text-ink-subtle tabular-nums">{{ step.durationMs }} ms</span>
+                </div>
+                <p class="text-ink-muted">{{ step.message }}</p>
+                <p v-if="step.detail" class="font-mono text-[11px] text-ink-subtle">{{ step.detail }}</p>
+              </div>
+            </li>
+          </ul>
+        </div>
       </form>
 
       <template #footer>
-        <div class="flex items-center justify-end gap-2">
-          <button type="button" class="pbx-btn pbx-btn-secondary" @click="drawerOpen = false">
-            {{ t('common.cancel') }}
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <button
+            type="button"
+            class="pbx-btn pbx-btn-secondary"
+            :disabled="testing || saving"
+            @click="runConnectionTest"
+          >
+            <Loader2 v-if="testing" class="h-4 w-4 shrink-0 animate-spin" />
+            <PlugZap v-else class="h-4 w-4 shrink-0" />
+            {{ testing ? t('trunks.test.testing') : t('trunks.test.button') }}
           </button>
-          <button type="submit" form="trunk-form" class="pbx-btn pbx-btn-primary" :disabled="saving">
-            {{ t('common.save') }}
-          </button>
+          <div class="flex items-center gap-2">
+            <button type="button" class="pbx-btn pbx-btn-secondary" @click="drawerOpen = false">
+              {{ t('common.cancel') }}
+            </button>
+            <button type="submit" form="trunk-form" class="pbx-btn pbx-btn-primary" :disabled="saving">
+              {{ t('common.save') }}
+            </button>
+          </div>
         </div>
       </template>
     </SlideOver>

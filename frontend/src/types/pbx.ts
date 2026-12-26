@@ -278,6 +278,7 @@ export interface TrunkPreset {
   outboundProxy: string
   codecs: string
   dtmfMode: string
+  mediaEncryption: 'none' | 'sdes' | string
   sendPai: boolean
   trustIdInbound: boolean
   qualifyFrequency: number
@@ -304,6 +305,7 @@ export interface Trunk {
   matchHosts: string
   codecs: string
   dtmfMode: string
+  mediaEncryption: 'none' | 'sdes' | string
   sendPai: boolean
   trustIdInbound: boolean
   qualifyFrequency: number
@@ -329,11 +331,43 @@ export interface TrunkInput {
   matchHosts: string
   codecs: string
   dtmfMode: string
+  mediaEncryption: 'none' | 'sdes' | string
   sendPai: boolean
   trustIdInbound: boolean
   qualifyFrequency: number
   enabled: boolean
   notes: string
+}
+
+export interface TrunkTestRequest {
+  existingTrunkId?: number | null
+  authMode: 'REGISTRATION' | 'IP_AUTH' | string
+  host: string
+  port: number
+  transport: 'udp' | 'tcp' | 'tls' | string
+  username: string
+  authUsername: string
+  password?: string | null
+  fromDomain: string
+  outboundProxy: string
+  mediaEncryption: 'none' | 'sdes' | string
+}
+
+export interface TrunkTestStep {
+  step: string
+  status: 'ok' | 'warn' | 'error' | string
+  message: string
+  detail: string
+  durationMs: number
+}
+
+export interface TrunkTestResponse {
+  ok: boolean
+  summary: string
+  sipStatusCode?: number | null
+  sipStatusReason?: string | null
+  totalDurationMs: number
+  steps: TrunkTestStep[]
 }
 
 export interface InboundRoute {

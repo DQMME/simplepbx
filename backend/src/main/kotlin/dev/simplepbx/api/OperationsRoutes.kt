@@ -215,7 +215,7 @@ fun Route.registerOperationsRoutes(
 
             route("/live") {
                 get("/state") {
-                    call.respond(liveState.refreshSnapshot())
+                    call.respond(liveState.refreshSnapshot(queryAmi = true))
                 }
                 post("/channels/hangup") {
                     val req = call.receive<HangupChannelRequest>()

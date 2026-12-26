@@ -52,6 +52,8 @@ import type {
   Trunk,
   TrunkInput,
   TrunkPreset,
+  TrunkTestRequest,
+  TrunkTestResponse,
   TwoFactorStatus,
   VoicemailMessage,
   WebAuthnAssertionCredential,
@@ -126,6 +128,7 @@ export const pbxApi = {
   createTrunk: (payload: TrunkInput) => apiClient.post<Trunk>('/api/trunks', payload),
   updateTrunk: (id: number, payload: TrunkInput) => apiClient.put<Trunk>(`/api/trunks/${id}`, payload),
   deleteTrunk: (id: number) => apiClient.delete<OkResponse>(`/api/trunks/${id}`),
+  testTrunk: (payload: TrunkTestRequest) => apiClient.post<TrunkTestResponse>('/api/trunks/test', payload),
 
   // Routes
   listInboundRoutes: () => apiClient.get<InboundRoute[]>('/api/routes/inbound'),

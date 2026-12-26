@@ -43,6 +43,8 @@ import dev.simplepbx.domain.RingGroupDto
 import dev.simplepbx.domain.RingGroupRequest
 import dev.simplepbx.domain.SetupRequest
 import dev.simplepbx.domain.SipTrunkDto
+import dev.simplepbx.domain.TrunkTestRequest
+import dev.simplepbx.domain.TrunkTestResponse
 import dev.simplepbx.domain.SipTrunkRequest
 import dev.simplepbx.domain.TimeConditionDto
 import dev.simplepbx.domain.TimeConditionOverrideRequest
@@ -224,11 +226,28 @@ class ApiIntegrationTest {
                     host = "sip-trunk.telekom.de",
                     username = "+4930123456",
                     password = "SuperSecretTrunkPassword", // secret-scan:allow
+                    mediaEncryption = "sdes",
                 ),
             )
         }.body<SipTrunkDto>()
         assertEquals("", trunk.password)
         assertTrue(trunk.hasPassword)
+        assertEquals("sdes", trunk.mediaEncryption)
+
+        val ssrfTestResp = client.post("/api/trunks/test") {
+            header("X-SimplePBX-CSRF", "1")
+            contentType(ContentType.Application.Json)
+            setBody(
+                TrunkTestRequest(
+                    authMode = "IP_AUTH",
+                    host = "169.254.169.254",
+                    port = 5060,
+                    transport = "udp",
+                ),
+            )
+        }.body<TrunkTestResponse>()
+        assertFalse(ssrfTestResp.ok)
+        assertTrue(ssrfTestResp.steps.any { it.step == "dns" && it.status == "error" })
 
         // Updating trunk with blank password keeps existing secret
         val trunkUpdated = client.put("/api/trunks/${trunk.id}") {
@@ -636,6 +655,34 @@ class ApiIntegrationTest {
                     );
                     """.trimIndent(),
                 )
+                stmt.execute(
+                    """
+                    CREATE TABLE sip_trunks (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        name VARCHAR(100) NOT NULL UNIQUE,
+                        provider_preset VARCHAR(40) NOT NULL DEFAULT 'generic',
+                        auth_mode VARCHAR(20) NOT NULL DEFAULT 'REGISTRATION',
+                        host VARCHAR(253) NOT NULL,
+                        port INTEGER NOT NULL DEFAULT 5060,
+                        transport VARCHAR(10) NOT NULL DEFAULT 'udp',
+                        username VARCHAR(100) NOT NULL DEFAULT '',
+                        auth_username VARCHAR(100) NOT NULL DEFAULT '',
+                        password TEXT NOT NULL DEFAULT '',
+                        from_user VARCHAR(100) NOT NULL DEFAULT '',
+                        from_domain VARCHAR(253) NOT NULL DEFAULT '',
+                        contact_user VARCHAR(100) NOT NULL DEFAULT '',
+                        outbound_proxy VARCHAR(253) NOT NULL DEFAULT '',
+                        match_hosts TEXT NOT NULL DEFAULT '',
+                        codecs VARCHAR(100) NOT NULL DEFAULT 'g722,alaw,ulaw',
+                        dtmf_mode VARCHAR(20) NOT NULL DEFAULT 'rfc4733',
+                        send_pai INTEGER NOT NULL DEFAULT 1,
+                        trust_id_inbound INTEGER NOT NULL DEFAULT 1,
+                        qualify_frequency INTEGER NOT NULL DEFAULT 60,
+                        enabled INTEGER NOT NULL DEFAULT 1,
+                        notes TEXT NOT NULL DEFAULT ''
+                    );
+                    """.trimIndent(),
+                )
             }
         }
         val legacyFactory = DatabaseFactory(legacyDbPath)
@@ -648,6 +695,11 @@ class ApiIntegrationTest {
                     while (rs.next()) cols.add(rs.getString("name").lowercase())
                 }
                 assertTrue(cols.containsAll(setOf("token_version", "totp_secret", "totp_enabled", "totp_last_used_step")))
+                val trunkCols = mutableSetOf<String>()
+                stmt.executeQuery("PRAGMA table_info(sip_trunks);").use { rs ->
+                    while (rs.next()) trunkCols.add(rs.getString("name").lowercase())
+                }
+                assertTrue("media_encryption" in trunkCols)
             }
         }
 

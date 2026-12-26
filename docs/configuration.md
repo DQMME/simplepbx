@@ -56,7 +56,7 @@ Available directly when creating a trunk under **SIP Trunks**:
 | Preset | Auth Mode | Default Host | Port / Transport |
 |---|---|---|---|
 | **Deutsche Telekom** | `REGISTRATION` | `sip-trunk.telekom.de` | `5060` / `udp` (TLS `5061` supported) |
-| **sipgate** | `REGISTRATION` | `sipconnect.sipgate.de` | `5060` / `udp` |
+| **sipgate** | `REGISTRATION` | `sipgate.de` *(proxy: `sip.sipgate.de`)* | `5061` / `tls` + `SRTP (SDES)` *(UDP `5060` supported)* |
 | **easybell** | `REGISTRATION` | `sip.easybell.de` | `5060` / `udp` |
 | **1&1** | `REGISTRATION` | `sip.1und1.de` | `5060` / `udp` |
 | **AVM FRITZ!Box (LAN)** | `REGISTRATION` | `192.168.178.1` | `5060` / `udp` |
@@ -71,7 +71,7 @@ Available directly when creating a trunk under **SIP Trunks**:
 
 | Carrier | Trunk Username | Inbound DID Format | Outbound Caller ID Format | Outbound Rewrite Example (`06132…`) |
 |---|---|---|---|---|
-| **sipgate** | SIP-ID (e.g. `1234567t0`), *not* phone number | `49613212345` *(or blank for single-number trunks)* | `49613212345` (E.164 without `+`) | Pattern `_0.`, strip `1`, prepend `49` → `496132…` |
+| **sipgate** | SIP-ID (e.g. `3990793t0`), *not* phone number | `49613212345` *(or blank for single-number trunks)* | `49613212345` (E.164 without `+`) | Pattern `_0.`, strip `1`, prepend `49` → `496132…` |
 | **Deutsche Telekom** | Trunk ID or `+49…` | `+49613212345` *(or blank for catch-all)* | `+49613212345` | Pattern `_0.`, strip `1`, prepend `49` *(or match carrier spec)* |
 | **easybell** | Portal trunk username | `49613212345` or `+49613212345` | `49613212345` or `+49613212345` | Pattern `_0.`, strip `1`, prepend `49` |
 | **1&1** | `49613212345` | `49613212345` *(or blank for catch-all)* | `49613212345` | Pattern `_0.`, strip `1`, prepend `49` |

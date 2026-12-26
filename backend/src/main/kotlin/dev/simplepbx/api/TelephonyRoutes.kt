@@ -20,6 +20,7 @@ import dev.simplepbx.domain.SipTrunkRequest
 import dev.simplepbx.domain.TimeConditionOverrideRequest
 import dev.simplepbx.domain.TimeConditionRequest
 import dev.simplepbx.domain.TimeGroupRequest
+import dev.simplepbx.domain.TrunkTestRequest
 import dev.simplepbx.security.AuthService
 import dev.simplepbx.security.withAuth
 import dev.simplepbx.services.ConferenceService
@@ -37,6 +38,8 @@ import dev.simplepbx.services.TrunkService
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.plugins.origin
+import io.ktor.server.plugins.ratelimit.RateLimitName
+import io.ktor.server.plugins.ratelimit.rateLimit
 import io.ktor.server.request.receive
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
@@ -103,6 +106,12 @@ fun Route.registerTelephonyRoutes(
 
             route("/trunks") {
                 get("/presets") { call.respond(ProviderPresets.all) }
+                rateLimit(RateLimitName("trunk-test")) {
+                    post("/test") {
+                        val req = call.receive<TrunkTestRequest>()
+                        call.respond(trunks.testConnection(req))
+                    }
+                }
                 get { call.respond(trunks.list()) }
                 get("/{id}") { call.respond(trunks.get(call.intParam("id"))) }
                 post {

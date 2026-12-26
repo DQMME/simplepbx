@@ -387,6 +387,7 @@ data class SipTrunkDto(
     val matchHosts: String,
     val codecs: String,
     val dtmfMode: String,
+    val mediaEncryption: String = "none",
     val sendPai: Boolean,
     val trustIdInbound: Boolean,
     val qualifyFrequency: Int,
@@ -413,6 +414,7 @@ data class SipTrunkRequest(
     val matchHosts: String = "",
     val codecs: String = "g722,alaw,ulaw",
     val dtmfMode: String = "rfc4733",
+    val mediaEncryption: String = "none",
     val sendPai: Boolean = true,
     val trustIdInbound: Boolean = true,
     val qualifyFrequency: Int = 60,
@@ -898,4 +900,38 @@ data class ReferenceItem(
 @Serializable
 data class ReferencesDetails(
     val references: List<ReferenceItem>,
+)
+
+@Serializable
+data class TrunkTestRequest(
+    val existingTrunkId: Int? = null,
+    val authMode: String = "REGISTRATION",
+    val host: String,
+    val port: Int = 5060,
+    val transport: String = "udp",
+    val username: String = "",
+    val authUsername: String = "",
+    val password: String? = null,
+    val fromDomain: String = "",
+    val outboundProxy: String = "",
+    val mediaEncryption: String = "none",
+)
+
+@Serializable
+data class TrunkTestStepDto(
+    val step: String,
+    val status: String,
+    val message: String,
+    val detail: String = "",
+    val durationMs: Long = 0,
+)
+
+@Serializable
+data class TrunkTestResponse(
+    val ok: Boolean,
+    val summary: String,
+    val sipStatusCode: Int? = null,
+    val sipStatusReason: String? = null,
+    val totalDurationMs: Long = 0,
+    val steps: List<TrunkTestStepDto>,
 )

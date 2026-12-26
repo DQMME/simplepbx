@@ -74,6 +74,9 @@ class ConfigApplyService(
     private val logger = LoggerFactory.getLogger(ConfigApplyService::class.java)
     private val applyMutex = Mutex()
 
+    @Volatile
+    var onApplied: (() -> Unit)? = null
+
     private val reloadCommands = listOf(
         "module reload res_pjsip.so",
         "dialplan reload",
@@ -153,6 +156,7 @@ class ConfigApplyService(
                 matchHosts = row[SipTrunksTable.matchHosts],
                 codecs = row[SipTrunksTable.codecs],
                 dtmfMode = row[SipTrunksTable.dtmfMode],
+                mediaEncryption = row[SipTrunksTable.mediaEncryption],
                 sendPai = row[SipTrunksTable.sendPai],
                 trustIdInbound = row[SipTrunksTable.trustIdInbound],
                 qualifyFrequency = row[SipTrunksTable.qualifyFrequency],
@@ -400,6 +404,7 @@ class ConfigApplyService(
         val allowedAuthModes = setOf("REGISTRATION", "IP_AUTH")
         val allowedTransports = setOf("udp", "tcp", "tls")
         val allowedDtmf = setOf("rfc4733", "auto", "info", "inband")
+        val allowedMediaEncryption = setOf("none", "sdes")
         snapshot.trunks.forEach { t ->
             AsteriskSanitizer.validateName(t.name, "trunk.name")
             if (t.authMode !in allowedAuthModes) throw ApiException.BadRequest("Invalid trunk.authMode")
@@ -416,6 +421,7 @@ class ConfigApplyService(
             AsteriskSanitizer.validateMatchHosts(t.matchHosts, "trunk.matchHosts")
             AsteriskSanitizer.validateCodecList(t.codecs, "trunk.codecs")
             if (t.dtmfMode.lowercase() !in allowedDtmf) throw ApiException.BadRequest("Invalid trunk.dtmfMode")
+            if (t.mediaEncryption.lowercase() !in allowedMediaEncryption) throw ApiException.BadRequest("Invalid trunk.mediaEncryption")
             if (t.qualifyFrequency !in 0..600) throw ApiException.BadRequest("Invalid trunk.qualifyFrequency")
         }
 
@@ -596,6 +602,10 @@ class ConfigApplyService(
             }
         } else {
             logger.warn("Config apply had {} failed reload command(s); keeping configDirty=true", failed.size)
+        }
+
+        if (ami.connected.value) {
+            onApplied?.invoke()
         }
 
         ConfigApplyResultDto(

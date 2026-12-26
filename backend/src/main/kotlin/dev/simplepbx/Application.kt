@@ -8,6 +8,7 @@ import dev.simplepbx.asterisk.AmiGateway
 import dev.simplepbx.asterisk.ConfigApplyService
 import dev.simplepbx.asterisk.LiveStateService
 import dev.simplepbx.asterisk.SipWebSocketProxy
+import dev.simplepbx.asterisk.TrunkConnectionTester
 import dev.simplepbx.config.AppConfig
 import dev.simplepbx.db.DatabaseFactory
 import dev.simplepbx.domain.ApiErrorBody
@@ -110,10 +111,12 @@ fun Application.configureSimplePbx(
 
     val configApply = ConfigApplyService(config, db, ami, json)
     val liveState = LiveStateService(ami, db, json).also { it.start() }
+    configApply.onApplied = { liveState.onConfigApplied() }
+    val trunkConnectionTester = TrunkConnectionTester(ami)
     val refs = ReferenceChecker(json)
     val settingsService = SystemSettingsService(db, configApply)
     val extensionService = ExtensionService(db, json, refs, configApply, liveState)
-    val trunkService = TrunkService(db, refs, configApply, liveState)
+    val trunkService = TrunkService(db, refs, configApply, liveState, trunkConnectionTester)
     val inboundRouteService = InboundRouteService(db, json, configApply)
     val outboundRouteService = OutboundRouteService(db, json, configApply)
     val ringGroupService = RingGroupService(db, json, refs, configApply)
@@ -192,6 +195,10 @@ fun Application.configureSimplePbx(
         }
         register(RateLimitName("upload")) {
             rateLimiter(limit = 20, refillPeriod = 60.seconds)
+            requestKey { call -> call.request.origin.remoteHost }
+        }
+        register(RateLimitName("trunk-test")) {
+            rateLimiter(limit = 10, refillPeriod = 60.seconds)
             requestKey { call -> call.request.origin.remoteHost }
         }
     }

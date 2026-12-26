@@ -78,6 +78,7 @@ object SipTrunksTable : Table("sip_trunks") {
     val matchHosts = text("match_hosts").default("")
     val codecs = varchar("codecs", 100).default("g722,alaw,ulaw")
     val dtmfMode = varchar("dtmf_mode", 20).default("rfc4733")
+    val mediaEncryption = varchar("media_encryption", 16).default("none")
     val sendPai = bool("send_pai").default(true)
     val trustIdInbound = bool("trust_id_inbound").default(true)
     val qualifyFrequency = integer("qualify_frequency").default(60)

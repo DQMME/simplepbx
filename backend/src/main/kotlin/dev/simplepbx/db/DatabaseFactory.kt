@@ -55,41 +55,13 @@ class DatabaseFactory(val dbFile: Path) : Closeable {
             transaction(db) {
                 SchemaUtils.create(*AllTables)
             }
-            ensureMigrations(ds)
+            ds.connection.use { conn ->
+                ensureSchemaMigrations(conn)
+            }
             transaction(db) {
                 seedDefaults()
             }
             logger.info("SQLite database initialized at {}", dbFile)
-        }
-    }
-
-    private fun ensureMigrations(ds: HikariDataSource) {
-        val existingColumns = ds.connection.use { conn ->
-            conn.createStatement().use { stmt ->
-                stmt.executeQuery("PRAGMA table_info(admin_users);").use { rs ->
-                    val cols = mutableSetOf<String>()
-                    while (rs.next()) {
-                        cols.add(rs.getString("name").lowercase())
-                    }
-                    cols
-                }
-            }
-        }
-        val migrations = listOf(
-            "token_version" to "ALTER TABLE admin_users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 1;",
-            "totp_secret" to "ALTER TABLE admin_users ADD COLUMN totp_secret TEXT;",
-            "totp_enabled" to "ALTER TABLE admin_users ADD COLUMN totp_enabled INTEGER NOT NULL DEFAULT 0;",
-            "totp_last_used_step" to "ALTER TABLE admin_users ADD COLUMN totp_last_used_step INTEGER;",
-        )
-        for ((column, sql) in migrations) {
-            if (column !in existingColumns) {
-                ds.connection.use { conn ->
-                    conn.createStatement().use { stmt ->
-                        stmt.execute(sql)
-                    }
-                }
-                logger.info("Migrated admin_users: added {} column", column)
-            }
         }
     }
 
@@ -152,5 +124,46 @@ class DatabaseFactory(val dbFile: Path) : Closeable {
         synchronized(lock) {
             closeInternal()
         }
+    }
+
+    companion object {
+        private val logger = LoggerFactory.getLogger(DatabaseFactory::class.java)
+
+        fun ensureSchemaMigrations(conn: java.sql.Connection) {
+            val adminColumns = readTableColumns(conn, "admin_users")
+            if (adminColumns.isNotEmpty()) {
+                val adminMigrations = listOf(
+                    "token_version" to "ALTER TABLE admin_users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 1;",
+                    "totp_secret" to "ALTER TABLE admin_users ADD COLUMN totp_secret TEXT;",
+                    "totp_enabled" to "ALTER TABLE admin_users ADD COLUMN totp_enabled INTEGER NOT NULL DEFAULT 0;",
+                    "totp_last_used_step" to "ALTER TABLE admin_users ADD COLUMN totp_last_used_step INTEGER;",
+                )
+                for ((column, sql) in adminMigrations) {
+                    if (column !in adminColumns) {
+                        conn.createStatement().use { stmt -> stmt.execute(sql) }
+                        logger.info("Migrated admin_users: added {} column", column)
+                    }
+                }
+            }
+
+            val trunkColumns = readTableColumns(conn, "sip_trunks")
+            if (trunkColumns.isNotEmpty() && "media_encryption" !in trunkColumns) {
+                conn.createStatement().use { stmt ->
+                    stmt.execute("ALTER TABLE sip_trunks ADD COLUMN media_encryption VARCHAR(16) NOT NULL DEFAULT 'none';")
+                }
+                logger.info("Migrated sip_trunks: added media_encryption column")
+            }
+        }
+
+        private fun readTableColumns(conn: java.sql.Connection, table: String): Set<String> =
+            conn.createStatement().use { stmt ->
+                stmt.executeQuery("PRAGMA table_info($table);").use { rs ->
+                    val cols = mutableSetOf<String>()
+                    while (rs.next()) {
+                        cols.add(rs.getString("name").lowercase())
+                    }
+                    cols
+                }
+            }
     }
 }

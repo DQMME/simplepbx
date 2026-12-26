@@ -307,7 +307,7 @@ object AsteriskConfigCompiler {
         appendLine("priv_key_file=/etc/asterisk/keys/asterisk.key")
         appendLine("ca_list_file=/etc/ssl/certs/ca-certificates.crt")
         appendLine("verify_server=yes")
-        appendLine("method=tlsv1_2")
+        appendLine("method=default")
         localNets.forEach { appendLine("local_net=$it") }
         if (settings.externalIp.isNotBlank()) {
             appendLine("external_media_address=${settings.externalIp}")
@@ -340,9 +340,23 @@ object AsteriskConfigCompiler {
             val uriDomain = AsteriskSanitizer.formatSipUriHost(effectiveDomain)
             val authUser = trunk.authUsername.ifBlank { trunk.username }
             val proxyUri = trunk.outboundProxy.takeIf { it.isNotBlank() }?.let { raw ->
-                val base = if (raw.startsWith("sip:")) raw else "sip:${AsteriskSanitizer.formatSipUriHost(raw)}"
-                val withLr = if (base.contains("\\;lr")) base else "$base\\;lr"
-                if (transportName != "udp" && !withLr.contains("transport=")) {
+                val trimmed = raw.trim()
+                val withoutScheme = trimmed.removePrefix("sip:").removePrefix("sips:")
+                val uriPart = withoutScheme.substringBefore(';').substringBefore("\\;")
+                val hasExplicitPort = if (uriPart.startsWith("[")) {
+                    val closeIdx = uriPart.indexOf(']')
+                    closeIdx > 0 && uriPart.substring(closeIdx + 1).startsWith(":")
+                } else {
+                    uriPart.count { it == ':' } == 1
+                }
+                val formatted = if (hasExplicitPort || trunk.port == 5060) {
+                    AsteriskSanitizer.formatSipUriHost(uriPart)
+                } else {
+                    "${AsteriskSanitizer.formatSipUriHost(uriPart)}:${trunk.port}"
+                }
+                val base = "sip:$formatted"
+                val withLr = if (trimmed.contains("\\;lr") || trimmed.contains(";lr")) "$base\\;lr" else "$base\\;lr"
+                if (transportName != "udp") {
                     "$withLr\\;transport=$transportName"
                 } else {
                     withLr
@@ -363,6 +377,7 @@ object AsteriskConfigCompiler {
                 appendLine("line=yes")
                 appendLine("endpoint=trunk-${trunk.id}")
                 appendLine("expiration=300")
+                appendLine("max_random_initial_delay=0")
                 appendLine("retry_interval=60")
                 appendLine("forbidden_retry_interval=600")
                 if (proxyUri != null) appendLine("outbound_proxy=$proxyUri")
@@ -379,6 +394,7 @@ object AsteriskConfigCompiler {
             appendLine("[$aorName]")
             appendLine("type=aor")
             appendLine("contact=sip:$uriHost:${trunk.port}")
+            if (proxyUri != null) appendLine("outbound_proxy=$proxyUri")
             appendLine("qualify_frequency=${trunk.qualifyFrequency}")
             appendLine()
 
@@ -401,6 +417,9 @@ object AsteriskConfigCompiler {
                 appendLine("allow=$it")
             }
             appendLine("dtmf_mode=${trunk.dtmfMode}")
+            if (trunk.mediaEncryption.equals("sdes", ignoreCase = true)) {
+                appendLine("media_encryption=sdes")
+            }
             appendLine("rtp_symmetric=yes")
             appendLine("force_rport=yes")
             appendLine("rewrite_contact=yes")

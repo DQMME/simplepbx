@@ -217,6 +217,41 @@ maxlogins=3
 EOF
 fi
 
+if [ ! -s "${SIMPLEPBX_CONF_DIR}/pjsip_simplepbx.conf" ]; then
+    cat > "${SIMPLEPBX_CONF_DIR}/pjsip_simplepbx.conf" <<EOF
+; Default transports seeded before first SimplePBX config apply
+[transport-udp]
+type=transport
+protocol=udp
+bind=0.0.0.0:5060
+
+[transport-tcp]
+type=transport
+protocol=tcp
+bind=0.0.0.0:5060
+
+[transport-tls]
+type=transport
+protocol=tls
+bind=0.0.0.0:5061
+cert_file=/etc/asterisk/keys/asterisk.pem
+priv_key_file=/etc/asterisk/keys/asterisk.key
+ca_list_file=/etc/ssl/certs/ca-certificates.crt
+verify_server=yes
+method=default
+
+[transport-ws]
+type=transport
+protocol=ws
+bind=0.0.0.0
+
+[transport-wss]
+type=transport
+protocol=wss
+bind=0.0.0.0
+EOF
+fi
+
 # Ensure placeholder empty files exist for every #include referenced by base-config/.
 for inc in \
     pjsip_simplepbx.conf \

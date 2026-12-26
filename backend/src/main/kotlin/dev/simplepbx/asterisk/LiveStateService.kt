@@ -4,6 +4,7 @@ import dev.simplepbx.db.CdrRecordsTable
 import dev.simplepbx.db.DatabaseFactory
 import dev.simplepbx.db.ExtensionsTable
 import dev.simplepbx.db.SipTrunksTable
+import dev.simplepbx.db.SystemSettingsTable
 import dev.simplepbx.domain.ActiveCallDto
 import dev.simplepbx.domain.ApiException
 import dev.simplepbx.domain.LiveConferenceDto
@@ -61,6 +62,9 @@ class LiveStateService(
 
     @Volatile
     private var regRefreshJob: Job? = null
+
+    @Volatile
+    private var postApplyRefreshJob: Job? = null
 
     private val _state = MutableStateFlow(emptyState())
     val state: StateFlow<LiveStateDto> = _state.asStateFlow()
@@ -123,7 +127,52 @@ class LiveStateService(
         }
     }
 
-    suspend fun refreshSnapshot(): LiveStateDto = rebuildSnapshot()
+    suspend fun refreshSnapshot(queryAmi: Boolean = false): LiveStateDto {
+        if (queryAmi && ami.connected.value) {
+            runCatching { refreshTrunkRegistrations() }
+                .onFailure { logger.debug("On-demand trunk registration refresh failed: {}", it.message) }
+        }
+        return rebuildSnapshot()
+    }
+
+    fun onConfigApplied() {
+        postApplyRefreshJob?.cancel()
+        postApplyRefreshJob = scope.launch {
+            for (waitMs in listOf(300L, 1_500L, 4_000L)) {
+                delay(waitMs)
+                if (!ami.connected.value) break
+                runCatching {
+                    refreshFromAsterisk()
+                    val snap = rebuildSnapshot()
+                    emitEnvelope("trunk_update", json.encodeToJsonElement(snap.trunks))
+                    emitEnvelope("endpoint_update", json.encodeToJsonElement(snap.endpoints))
+                }.onFailure { logger.debug("Post-apply live state refresh failed: {}", it.message) }
+            }
+        }
+    }
+
+    private suspend fun refreshFromAsterisk() {
+        val endpoints = runCatching { ami.sendListAction("PJSIPShowEndpoints") }
+            .onFailure { logger.debug("PJSIPShowEndpoints refresh skipped: {}", it.message) }
+            .getOrDefault(emptyList())
+        if (endpoints.isNotEmpty()) {
+            rawEndpointState.clear()
+            endpoints.forEach { msg ->
+                if (!msg.event.equals("EndpointList", ignoreCase = true)) return@forEach
+                val objectName = msg.get("ObjectName") ?: return@forEach
+                val devState = msg.get("DeviceState") ?: "Unavailable"
+                val online = !devState.equals("Unavailable", ignoreCase = true) &&
+                    !devState.equals("Unknown", ignoreCase = true) &&
+                    !devState.equals("Invalid", ignoreCase = true)
+                rawEndpointState[objectName] = EndpointStatus(
+                    deviceState = devState,
+                    online = online,
+                    contactAddress = msg.get("Contacts").orEmpty(),
+                )
+            }
+        }
+        refreshTrunkRegistrations()
+    }
 
     /**
      * BUG-05: Guard each sendListAction individually because Asterisk 22 returns Response: Error when a list is empty.
@@ -213,12 +262,22 @@ class LiveStateService(
                 Triple(it[SipTrunksTable.id], it[SipTrunksTable.username], it[SipTrunksTable.fromDomain].ifBlank { it[SipTrunksTable.host] })
             }
         }
+        val validIds = trunkLookup.map { it.first }.toSet()
+        rawTrunkState.keys.retainAll(validIds)
         parseOutboundRegistrations(regs, trunkLookup).forEach { (trunkId, status) ->
             rawTrunkState[trunkId] = status
         }
     }
 
     internal companion object {
+        fun extractSipUsername(raw: String): String =
+            raw.trim()
+                .removePrefix("sips:")
+                .removePrefix("sip:")
+                .substringBefore('@')
+                .substringBefore(';')
+                .trim()
+
         fun parseOutboundRegistrations(
             messages: List<AmiMessage>,
             trunkLookup: List<Triple<Int, String, String>>,
@@ -315,14 +374,14 @@ class LiveStateService(
                 // Immediately reflect matching status if present, then re-query authoritative OutboundRegistrationDetail list
                 val status = msg.get("Status")?.takeIf { it.isNotBlank() }
                 val regName = msg.get("RegistrationName").orEmpty()
-                val username = msg.get("Username").orEmpty()
+                val username = extractSipUsername(msg.get("Username").orEmpty())
                 val clientUri = msg.get("ClientUri").orEmpty()
                 if (status != null) {
                     val directId = extractTrunkId(regName) ?: db.dbQuery {
                         SipTrunksTable.selectAll().firstOrNull { row ->
                             val u = row[SipTrunksTable.username]
                             val d = row[SipTrunksTable.fromDomain].ifBlank { row[SipTrunksTable.host] }
-                            (username.isNotBlank() && u == username) ||
+                            (username.isNotBlank() && u.equals(username, ignoreCase = true)) ||
                                 (u.isNotBlank() && clientUri.contains("$u@$d", ignoreCase = true))
                         }?.get(SipTrunksTable.id)
                     }
@@ -486,14 +545,15 @@ class LiveStateService(
      * BUG-54: Filter disabled extensions and include endpointType in LiveEndpointDto.
      */
     private suspend fun rebuildSnapshot(): LiveStateDto {
-        val (extensions, trunks) = db.dbQuery {
+        val (extensions, trunks, configDirty) = db.dbQuery {
             val exts = ExtensionsTable.selectAll()
                 .filter { it[ExtensionsTable.enabled] }
                 .map { it[ExtensionsTable.number] to it[ExtensionsTable.endpointType] }
             val trks = SipTrunksTable.selectAll().map {
-                Triple(it[SipTrunksTable.id], it[SipTrunksTable.name], it[SipTrunksTable.authMode])
+                listOf(it[SipTrunksTable.id], it[SipTrunksTable.name], it[SipTrunksTable.authMode], it[SipTrunksTable.enabled])
             }
-            exts to trks
+            val dirty = SystemSettingsTable.selectAll().singleOrNull()?.get(SystemSettingsTable.configDirty) ?: false
+            Triple(exts, trks, dirty)
         }
 
         val endpointDtos = extensions.sortedBy { it.first }.map { (num, epType) ->
@@ -532,8 +592,19 @@ class LiveStateService(
             )
         }
 
-        val trunkDtos = trunks.sortedBy { it.first }.map { (id, name, authMode) ->
-            val status = if (!ami.connected.value) "UNKNOWN" else rawTrunkState[id] ?: "UNKNOWN"
+        val trunkDtos = trunks.sortedBy { it[0] as Int }.map { row ->
+            val id = row[0] as Int
+            val name = row[1] as String
+            val authMode = row[2] as String
+            val enabled = row[3] as Boolean
+            val status = when {
+                !enabled -> "DISABLED"
+                !ami.connected.value -> "UNKNOWN"
+                rawTrunkState[id] != null -> rawTrunkState[id]!!
+                configDirty -> "PENDING"
+                authMode == "IP_AUTH" -> "READY"
+                else -> "REGISTERING"
+            }
             LiveTrunkDto(trunkId = id, name = name, status = status, authMode = authMode)
         }
 

@@ -41,4 +41,11 @@ class LiveStateServiceTest {
         )
         assertEquals(mapOf(2 to "Rejected"), parsed)
     }
+
+    @Test
+    fun `extractSipUsername strips scheme domain and parameters`() {
+        assertEquals("3990793t0", LiveStateService.extractSipUsername("sip:3990793t0@sipgate.de"))
+        assertEquals("3990793t0", LiveStateService.extractSipUsername("sips:3990793t0@sipgate.de:5061;transport=tls"))
+        assertEquals("3990793t0", LiveStateService.extractSipUsername("3990793t0"))
+    }
 }

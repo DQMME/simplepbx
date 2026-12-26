@@ -2,6 +2,7 @@ package dev.simplepbx.services
 
 import dev.simplepbx.asterisk.ConfigApplyService
 import dev.simplepbx.asterisk.LiveStateService
+import dev.simplepbx.asterisk.TrunkConnectionTester
 import dev.simplepbx.db.DatabaseFactory
 import dev.simplepbx.db.ExtensionsTable
 import dev.simplepbx.db.InboundRoutesTable
@@ -21,6 +22,8 @@ import dev.simplepbx.domain.OutboundRouteRequest
 import dev.simplepbx.domain.SipTrunkDto
 import dev.simplepbx.domain.SipTrunkRequest
 import dev.simplepbx.domain.SystemSettingsDto
+import dev.simplepbx.domain.TrunkTestRequest
+import dev.simplepbx.domain.TrunkTestResponse
 import dev.simplepbx.domain.UpdateSystemSettingsRequest
 import dev.simplepbx.domain.WebRtcConfigDto
 import dev.simplepbx.security.AsteriskSanitizer
@@ -374,10 +377,12 @@ class TrunkService(
     private val refs: ReferenceChecker,
     private val configApply: ConfigApplyService,
     private val liveState: LiveStateService,
+    private val connectionTester: TrunkConnectionTester,
 ) {
     private val allowedAuthModes = setOf("REGISTRATION", "IP_AUTH")
     private val allowedTransports = setOf("udp", "tcp", "tls")
     private val allowedDtmf = setOf("rfc4733", "auto", "info", "inband")
+    private val allowedMediaEncryption = setOf("none", "sdes")
 
     suspend fun list(): List<SipTrunkDto> {
         val statusById = liveState.state.value.trunks.associate { it.trunkId to it.status }
@@ -417,6 +422,7 @@ class TrunkService(
                 it[matchHosts] = v.matchHosts
                 it[codecs] = v.codecs
                 it[dtmfMode] = v.dtmfMode
+                it[mediaEncryption] = v.mediaEncryption
                 it[sendPai] = v.sendPai
                 it[trustIdInbound] = v.trustIdInbound
                 it[qualifyFrequency] = v.qualifyFrequency
@@ -455,6 +461,7 @@ class TrunkService(
                 it[matchHosts] = v.matchHosts
                 it[codecs] = v.codecs
                 it[dtmfMode] = v.dtmfMode
+                it[mediaEncryption] = v.mediaEncryption
                 it[sendPai] = v.sendPai
                 it[trustIdInbound] = v.trustIdInbound
                 it[qualifyFrequency] = v.qualifyFrequency
@@ -493,6 +500,7 @@ class TrunkService(
         val matchHosts: String,
         val codecs: String,
         val dtmfMode: String,
+        val mediaEncryption: String,
         val sendPai: Boolean,
         val trustIdInbound: Boolean,
         val qualifyFrequency: Int,
@@ -528,6 +536,8 @@ class TrunkService(
         val codecs = AsteriskSanitizer.validateCodecList(req.codecs)
         val dtmfMode = req.dtmfMode.lowercase()
         if (dtmfMode !in allowedDtmf) throw ApiException.BadRequest("Unsupported dtmfMode")
+        val mediaEncryption = req.mediaEncryption.lowercase()
+        if (mediaEncryption !in allowedMediaEncryption) throw ApiException.BadRequest("Unsupported mediaEncryption (allowed: none, sdes)")
         if (req.qualifyFrequency !in 0..600) throw ApiException.BadRequest("qualifyFrequency must be between 0 and 600")
         val notes = AsteriskSanitizer.validateNotes(req.notes)
 
@@ -548,12 +558,28 @@ class TrunkService(
             matchHosts = matchHosts,
             codecs = codecs,
             dtmfMode = dtmfMode,
+            mediaEncryption = mediaEncryption,
             sendPai = req.sendPai,
             trustIdInbound = req.trustIdInbound,
             qualifyFrequency = req.qualifyFrequency,
             enabled = req.enabled,
             notes = notes,
         )
+    }
+
+    suspend fun testConnection(req: TrunkTestRequest): TrunkTestResponse {
+        val resolvedPassword = if (!req.password.isNullOrBlank()) {
+            req.password
+        } else if (req.existingTrunkId != null) {
+            db.dbQuery {
+                SipTrunksTable.selectAll().where { SipTrunksTable.id eq req.existingTrunkId }
+                    .singleOrNull()?.get(SipTrunksTable.password)
+                    ?: throw ApiException.NotFound("SIP trunk not found")
+            }
+        } else {
+            ""
+        }
+        return connectionTester.test(req.copy(password = resolvedPassword))
     }
 
     private fun ResultRow.toMaskedDto(statusById: Map<Int, String>): SipTrunkDto {
@@ -578,6 +604,7 @@ class TrunkService(
             matchHosts = this[SipTrunksTable.matchHosts],
             codecs = this[SipTrunksTable.codecs],
             dtmfMode = this[SipTrunksTable.dtmfMode],
+            mediaEncryption = this[SipTrunksTable.mediaEncryption],
             sendPai = this[SipTrunksTable.sendPai],
             trustIdInbound = this[SipTrunksTable.trustIdInbound],
             qualifyFrequency = this[SipTrunksTable.qualifyFrequency],

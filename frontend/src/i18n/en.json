@@ -389,6 +389,11 @@
       "authUsername": "Auth username",
       "password": "SIP password",
       "outboundProxy": "Outbound proxy",
+      "outboundProxyPlaceholder": "e.g. sip.sipgate.de",
+      "outboundProxyHint": "Optional. For sipgate TLS: sip.sipgate.de (port is appended automatically).",
+      "mediaEncryption": "Media encryption",
+      "mediaEncryptionNone": "None (RTP)",
+      "mediaEncryptionSdes": "SRTP (SDES — e.g. sipgate TLS)",
       "matchHosts": "Match hosts / subnets",
       "fromUser": "From user",
       "fromUserHint": "Leave blank to reuse SIP username (default for sipgate and most carriers).",
@@ -404,6 +409,19 @@
       "trustIdInbound": "Trust inbound caller ID",
       "sendPai": "Send P-Asserted-Identity",
       "enabled": "Trunk enabled"
+    },
+    "test": {
+      "button": "Test connection",
+      "testing": "Testing…",
+      "passed": "Connection successful",
+      "failed": "Connection failed",
+      "missingFields": "Please enter a host (and username & password for registration trunks).",
+      "steps": {
+        "dns": "DNS",
+        "transport": "Transport / TLS",
+        "sip": "SIP",
+        "asterisk": "Asterisk / SRTP"
+      }
     }
   },
   "routing": {
