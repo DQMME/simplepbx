@@ -620,6 +620,7 @@ class ApiIntegrationTest {
         val csp = indexRes.headers["Content-Security-Policy"].orEmpty()
         assertTrue(csp.contains("worker-src 'self'"), "Expected worker-src 'self' in CSP: $csp")
         assertTrue(csp.contains("manifest-src 'self'"), "Expected manifest-src 'self' in CSP: $csp")
+        assertTrue(csp.contains("font-src 'self' data:"), "Expected font-src 'self' data: in CSP: $csp")
 
         val manifestRes = client.get("/manifest.webmanifest")
         assertEquals(HttpStatusCode.OK, manifestRes.status)

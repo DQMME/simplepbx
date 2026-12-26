@@ -157,7 +157,7 @@ fun Application.configureSimplePbx(
         header("Permissions-Policy", "camera=(), geolocation=(), microphone=(self)")
         header(
             "Content-Security-Policy",
-            "default-src 'self'; script-src 'self'; worker-src 'self'; manifest-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+            "default-src 'self'; script-src 'self'; worker-src 'self'; manifest-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
         )
         if (config.cookieSecure) {
             header("Strict-Transport-Security", "max-age=31536000; includeSubDomains")

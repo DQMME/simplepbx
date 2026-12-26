@@ -262,11 +262,14 @@ export function useWebRtcSoftphone() {
       currentStunServer = cfg.stunServer || ''
 
       JsSIP.debug.disable()
+      const sipUser = cfg.authUsername || cfg.extension
       const socket = new JsSIP.WebSocketInterface(wsUrl)
       const ua = new JsSIP.UA({
         sockets: [socket],
-        uri: `sip:${cfg.extension}@${domain}`,
-        authorization_user: cfg.authUsername || cfg.extension,
+        // Use the authUsername (e.g. "100-webrtc" in BOTH mode) as SIP URI user so
+        // Asterisk PJSIP matches the WebRTC endpoint/AOR instead of the SIP endpoint.
+        uri: `sip:${sipUser}@${domain}`,
+        authorization_user: sipUser,
         password: cfg.password,
         display_name: cfg.displayName || cfg.extension,
         register: true,
