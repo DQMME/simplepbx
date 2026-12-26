@@ -254,6 +254,10 @@ export interface ExtensionCredentials {
   domain: string
   sipUdpPort: number
   sipTcpPort: number
+  sipTlsPort: number
+  sipUdpEnabled: boolean
+  sipTcpEnabled: boolean
+  sipTlsEnabled: boolean
   wsPath: string
   stunServer: string
   displayName: string
@@ -708,6 +712,10 @@ export interface DashboardSummary {
 export interface PbxSettings {
   sipUdpPort: number
   sipTcpPort: number
+  sipTlsPort: number
+  sipUdpEnabled: boolean
+  sipTcpEnabled: boolean
+  sipTlsEnabled: boolean
   rtpStart: number
   rtpEnd: number
   localNets: string
@@ -723,6 +731,10 @@ export interface PbxSettings {
 export interface PbxSettingsInput {
   sipUdpPort: number
   sipTcpPort: number
+  sipTlsPort: number
+  sipUdpEnabled: boolean
+  sipTcpEnabled: boolean
+  sipTlsEnabled: boolean
   rtpStart: number
   rtpEnd: number
   localNets: string

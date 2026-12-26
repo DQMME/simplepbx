@@ -87,6 +87,17 @@ class SystemSettingsService(
     suspend fun update(req: UpdateSystemSettingsRequest): SystemSettingsDto {
         if (req.sipUdpPort !in 1024..65535) throw ApiException.BadRequest("sipUdpPort must be between 1024 and 65535")
         if (req.sipTcpPort !in 1024..65535) throw ApiException.BadRequest("sipTcpPort must be between 1024 and 65535")
+        if (req.sipTlsPort !in 1024..65535) throw ApiException.BadRequest("sipTlsPort must be between 1024 and 65535")
+        if (req.sipTcpEnabled && req.sipTlsEnabled && req.sipTcpPort == req.sipTlsPort) {
+            throw ApiException.BadRequest("sipTcpPort and sipTlsPort cannot be the same when both TCP and TLS are enabled")
+        }
+        val reservedTcpPorts = setOf(5038, 8088, 8089)
+        if (req.sipTcpEnabled && req.sipTcpPort in reservedTcpPorts) {
+            throw ApiException.BadRequest("sipTcpPort ${req.sipTcpPort} is reserved for internal Asterisk services (5038, 8088, 8089)")
+        }
+        if (req.sipTlsEnabled && req.sipTlsPort in reservedTcpPorts) {
+            throw ApiException.BadRequest("sipTlsPort ${req.sipTlsPort} is reserved for internal Asterisk services (5038, 8088, 8089)")
+        }
         if (req.rtpStart !in 1024..65534 || req.rtpEnd !in (req.rtpStart + 10)..65535) {
             throw ApiException.BadRequest("Invalid RTP port range")
         }
@@ -97,9 +108,38 @@ class SystemSettingsService(
         val timezone = AsteriskSanitizer.validateTimezone(req.timezone)
 
         val updated = db.dbQuery {
+            val activeTrunks = SipTrunksTable.selectAll().where { SipTrunksTable.enabled eq true }.toList()
+            val transportChecks = listOf(
+                "udp" to req.sipUdpEnabled,
+                "tcp" to req.sipTcpEnabled,
+                "tls" to req.sipTlsEnabled,
+            )
+            for ((tr, enabled) in transportChecks) {
+                if (!enabled) {
+                    val names = activeTrunks
+                        .filter { it[SipTrunksTable.transport].lowercase() == tr }
+                        .map { it[SipTrunksTable.name] }
+                    if (names.isNotEmpty()) {
+                        throw ApiException.Conflict("Cannot disable SIP ${tr.uppercase()} while active trunk(s) use it: ${names.joinToString(", ")}")
+                    }
+                }
+            }
+            if (!req.sipUdpEnabled && !req.sipTcpEnabled && !req.sipTlsEnabled) {
+                val hasActiveSipOnlyExt = ExtensionsTable.selectAll()
+                    .where { ExtensionsTable.enabled eq true }
+                    .any { it[ExtensionsTable.endpointType] == "SIP" }
+                if (hasActiveSipOnlyExt) {
+                    throw ApiException.Conflict("Cannot disable all SIP transports (UDP, TCP, TLS) while SIP-only extensions are active")
+                }
+            }
+
             SystemSettingsTable.update({ SystemSettingsTable.id eq 1 }) {
                 it[sipUdpPort] = req.sipUdpPort
                 it[sipTcpPort] = req.sipTcpPort
+                it[sipTlsPort] = req.sipTlsPort
+                it[sipUdpEnabled] = req.sipUdpEnabled
+                it[sipTcpEnabled] = req.sipTcpEnabled
+                it[sipTlsEnabled] = req.sipTlsEnabled
                 it[rtpStart] = req.rtpStart
                 it[rtpEnd] = req.rtpEnd
                 it[SystemSettingsTable.localNets] = localNets
@@ -119,6 +159,10 @@ class SystemSettingsService(
     private fun ResultRow.toSettingsDto() = SystemSettingsDto(
         sipUdpPort = this[SystemSettingsTable.sipUdpPort],
         sipTcpPort = this[SystemSettingsTable.sipTcpPort],
+        sipTlsPort = this[SystemSettingsTable.sipTlsPort],
+        sipUdpEnabled = this[SystemSettingsTable.sipUdpEnabled],
+        sipTcpEnabled = this[SystemSettingsTable.sipTcpEnabled],
+        sipTlsEnabled = this[SystemSettingsTable.sipTlsEnabled],
         rtpStart = this[SystemSettingsTable.rtpStart],
         rtpEnd = this[SystemSettingsTable.rtpEnd],
         localNets = this[SystemSettingsTable.localNets],
@@ -205,6 +249,10 @@ class ExtensionService(
             domain = domain,
             sipUdpPort = settings[SystemSettingsTable.sipUdpPort],
             sipTcpPort = settings[SystemSettingsTable.sipTcpPort],
+            sipTlsPort = settings[SystemSettingsTable.sipTlsPort],
+            sipUdpEnabled = settings[SystemSettingsTable.sipUdpEnabled],
+            sipTcpEnabled = settings[SystemSettingsTable.sipTcpEnabled],
+            sipTlsEnabled = settings[SystemSettingsTable.sipTlsEnabled],
             wsPath = "/ws/sip",
             stunServer = settings[SystemSettingsTable.stunServer],
             displayName = row[ExtensionsTable.callerIdName].ifBlank { row[ExtensionsTable.name] },
@@ -411,9 +459,23 @@ class TrunkService(
         }
     }
 
+    private fun assertTransportEnabledInTx(transport: String) {
+        val settings = SystemSettingsTable.selectAll().single()
+        val enabled = when (transport.lowercase()) {
+            "udp" -> settings[SystemSettingsTable.sipUdpEnabled]
+            "tcp" -> settings[SystemSettingsTable.sipTcpEnabled]
+            "tls" -> settings[SystemSettingsTable.sipTlsEnabled]
+            else -> false
+        }
+        if (!enabled) {
+            throw ApiException.BadRequest("SIP transport '${transport.uppercase()}' is disabled in Network & NAT settings. Enable it first or choose another transport.")
+        }
+    }
+
     suspend fun create(req: SipTrunkRequest): SipTrunkDto {
         val v = validateTrunk(req, existingPassword = null)
         val id = db.dbQuery {
+            if (v.enabled) assertTransportEnabledInTx(v.transport)
             if (!SipTrunksTable.selectAll().where { SipTrunksTable.name eq v.name }.empty()) {
                 throw ApiException.Conflict("A SIP trunk named '${v.name}' already exists")
             }
@@ -451,6 +513,7 @@ class TrunkService(
             val existing = SipTrunksTable.selectAll().where { SipTrunksTable.id eq id }
                 .singleOrNull() ?: throw ApiException.NotFound("SIP trunk not found")
             val v = validateTrunk(req, existingPassword = existing[SipTrunksTable.password])
+            if (v.enabled) assertTransportEnabledInTx(v.transport)
             SipTrunksTable.selectAll().where { SipTrunksTable.name eq v.name }.firstOrNull()?.let {
                 if (it[SipTrunksTable.id] != id) {
                     throw ApiException.Conflict("A SIP trunk named '${v.name}' already exists")

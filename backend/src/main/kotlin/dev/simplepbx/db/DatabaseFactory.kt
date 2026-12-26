@@ -71,6 +71,10 @@ class DatabaseFactory(val dbFile: Path) : Closeable {
                 it[id] = 1
                 it[sipUdpPort] = 5060
                 it[sipTcpPort] = 5060
+                it[sipTlsPort] = 5061
+                it[sipUdpEnabled] = true
+                it[sipTcpEnabled] = true
+                it[sipTlsEnabled] = true
                 it[rtpStart] = 10000
                 it[rtpEnd] = 10199
                 it[localNets] = "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
@@ -177,6 +181,22 @@ class DatabaseFactory(val dbFile: Path) : Closeable {
                     stmt.execute("ALTER TABLE extensions ADD COLUMN media_encryption VARCHAR(16) NOT NULL DEFAULT 'none';")
                 }
                 logger.info("Migrated extensions: added media_encryption column")
+            }
+
+            val settingsColumns = readTableColumns(conn, "system_settings")
+            if (settingsColumns.isNotEmpty()) {
+                val settingsMigrations = listOf(
+                    "sip_tls_port" to "ALTER TABLE system_settings ADD COLUMN sip_tls_port INTEGER NOT NULL DEFAULT 5061;",
+                    "sip_udp_enabled" to "ALTER TABLE system_settings ADD COLUMN sip_udp_enabled INTEGER NOT NULL DEFAULT 1;",
+                    "sip_tcp_enabled" to "ALTER TABLE system_settings ADD COLUMN sip_tcp_enabled INTEGER NOT NULL DEFAULT 1;",
+                    "sip_tls_enabled" to "ALTER TABLE system_settings ADD COLUMN sip_tls_enabled INTEGER NOT NULL DEFAULT 1;",
+                )
+                for ((column, sql) in settingsMigrations) {
+                    if (column !in settingsColumns) {
+                        conn.createStatement().use { stmt -> stmt.execute(sql) }
+                        logger.info("Migrated system_settings: added {} column", column)
+                    }
+                }
             }
         }
 

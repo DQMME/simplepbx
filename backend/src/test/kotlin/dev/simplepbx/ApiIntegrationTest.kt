@@ -53,6 +53,7 @@ import dev.simplepbx.domain.SipTrunkDto
 import dev.simplepbx.domain.TrunkTestRequest
 import dev.simplepbx.domain.TrunkTestResponse
 import dev.simplepbx.domain.SipTrunkRequest
+import dev.simplepbx.domain.SystemSettingsDto
 import dev.simplepbx.domain.TimeConditionDto
 import dev.simplepbx.domain.TimeConditionOverrideRequest
 import dev.simplepbx.domain.TimeConditionRequest
@@ -65,6 +66,7 @@ import dev.simplepbx.domain.TotpSetupResponse
 import dev.simplepbx.domain.TwoFactorPasskeyOptionsRequest
 import dev.simplepbx.domain.TwoFactorPasskeyVerifyRequest
 import dev.simplepbx.domain.TwoFactorStatusResponse
+import dev.simplepbx.domain.UpdateSystemSettingsRequest
 import dev.simplepbx.domain.VerifyTwoFactorTotpRequest
 import dev.simplepbx.domain.WebRtcConfigDto
 import dev.simplepbx.security.TotpService
@@ -965,6 +967,248 @@ class ApiIntegrationTest {
         assertEquals(44, wavHeader.size)
         assertEquals("RIFF", String(wavHeader, 0, 4, Charsets.US_ASCII))
         assertEquals("WAVE", String(wavHeader, 8, 4, Charsets.US_ASCII))
+    }
+
+    @Test
+    fun `SIP TLS port, per-transport toggles, validation guards, and legacy system_settings migration`() = testApplication {
+        // 1. Verify legacy system_settings table migrates cleanly with defaults (5061, 1, 1, 1)
+        val legacyDbPath = tempDir.resolve("legacy-settings.db")
+        DriverManager.getConnection("jdbc:sqlite:${legacyDbPath.toAbsolutePath()}").use { conn ->
+            conn.createStatement().use { stmt ->
+                stmt.execute(
+                    """
+                    CREATE TABLE system_settings (
+                        id INTEGER PRIMARY KEY,
+                        sip_udp_port INTEGER NOT NULL DEFAULT 5060,
+                        sip_tcp_port INTEGER NOT NULL DEFAULT 5060,
+                        rtp_start INTEGER NOT NULL DEFAULT 10000,
+                        rtp_end INTEGER NOT NULL DEFAULT 10199,
+                        local_nets TEXT NOT NULL DEFAULT '10.0.0.0/8',
+                        external_ip TEXT NOT NULL DEFAULT '',
+                        stun_server TEXT NOT NULL DEFAULT '',
+                        pbx_domain TEXT NOT NULL DEFAULT '',
+                        auto_apply INTEGER NOT NULL DEFAULT 1,
+                        config_dirty INTEGER NOT NULL DEFAULT 1,
+                        last_applied_at TEXT,
+                        timezone VARCHAR(64) NOT NULL DEFAULT 'Europe/Berlin'
+                    );
+                    """.trimIndent(),
+                )
+                stmt.execute("INSERT INTO system_settings (id) VALUES (1);")
+            }
+        }
+        DatabaseFactory(legacyDbPath).use { factory ->
+            factory.init()
+        }
+        DriverManager.getConnection("jdbc:sqlite:${legacyDbPath.toAbsolutePath()}").use { conn ->
+            conn.createStatement().use { stmt ->
+                stmt.executeQuery(
+                    "SELECT sip_tls_port, sip_udp_enabled, sip_tcp_enabled, sip_tls_enabled FROM system_settings WHERE id = 1;",
+                ).use { rs ->
+                    assertTrue(rs.next())
+                    assertEquals(5061, rs.getInt("sip_tls_port"))
+                    assertEquals(1, rs.getInt("sip_udp_enabled"))
+                    assertEquals(1, rs.getInt("sip_tcp_enabled"))
+                    assertEquals(1, rs.getInt("sip_tls_enabled"))
+                }
+            }
+        }
+
+        // 2. Verify API flows, credentials, config preview, and guardrails
+        val cfg = testConfig(rateLimitMax = 100)
+        application {
+            configureSimplePbx(cfg, NoopAmiGateway())
+        }
+        val client = createClient {
+            install(ContentNegotiation) { json(testJson) }
+            install(HttpCookies)
+        }
+
+        assertEquals(
+            HttpStatusCode.Created,
+            client.post("/api/auth/setup") {
+                header("X-SimplePBX-CSRF", "1")
+                contentType(ContentType.Application.Json)
+                setBody(SetupRequest("admin", "StrongPass1!", "Admin", "en"))
+            }.status,
+        )
+
+        val ext = client.post("/api/extensions") {
+            header("X-SimplePBX-CSRF", "1")
+            contentType(ContentType.Application.Json)
+            setBody(
+                ExtensionRequest(
+                    number = "100",
+                    name = "Alice",
+                    endpointType = "BOTH",
+                ),
+            )
+        }.body<ExtensionDto>()
+
+        // Update to TLS-only on custom port 5065
+        val updated = client.put("/api/settings") {
+            header("X-SimplePBX-CSRF", "1")
+            contentType(ContentType.Application.Json)
+            setBody(
+                UpdateSystemSettingsRequest(
+                    sipUdpPort = 5060,
+                    sipTcpPort = 5060,
+                    sipTlsPort = 5065,
+                    sipUdpEnabled = false,
+                    sipTcpEnabled = false,
+                    sipTlsEnabled = true,
+                    rtpStart = 10000,
+                    rtpEnd = 10199,
+                    localNets = "10.0.0.0/8,192.168.0.0/16",
+                    externalIp = "203.0.113.10",
+                    stunServer = "stun.l.google.com:19302",
+                    pbxDomain = "pbx.example.com",
+                    autoApply = true,
+                    timezone = "Europe/Berlin",
+                ),
+            )
+        }
+        assertEquals(HttpStatusCode.OK, updated.status)
+        val persisted = client.get("/api/settings").body<SystemSettingsDto>()
+        assertEquals(5065, persisted.sipTlsPort)
+        assertFalse(persisted.sipUdpEnabled)
+        assertFalse(persisted.sipTcpEnabled)
+        assertTrue(persisted.sipTlsEnabled)
+
+        val creds = client.get("/api/extensions/${ext.id}/credentials").body<ExtensionCredentialsDto>()
+        assertEquals(5065, creds.sipTlsPort)
+        assertFalse(creds.sipUdpEnabled)
+        assertFalse(creds.sipTcpEnabled)
+        assertTrue(creds.sipTlsEnabled)
+
+        val preview = client.get("/api/config/preview").body<ConfigPreviewDto>()
+        val pjsip = preview.files.first { it.name == "pjsip_simplepbx.conf" }.content
+        assertFalse(pjsip.contains("[transport-udp]"))
+        assertFalse(pjsip.contains("[transport-tcp]"))
+        assertTrue(pjsip.contains("[transport-tls]"))
+        assertTrue(pjsip.contains("bind=0.0.0.0:5065"))
+
+        // Reject TCP/TLS port collision (400)
+        assertEquals(
+            HttpStatusCode.BadRequest,
+            client.put("/api/settings") {
+                header("X-SimplePBX-CSRF", "1")
+                contentType(ContentType.Application.Json)
+                setBody(
+                    UpdateSystemSettingsRequest(
+                        sipUdpPort = 5060,
+                        sipTcpPort = 5065,
+                        sipTlsPort = 5065,
+                        sipUdpEnabled = false,
+                        sipTcpEnabled = true,
+                        sipTlsEnabled = true,
+                        rtpStart = 10000,
+                        rtpEnd = 10199,
+                        localNets = "10.0.0.0/8",
+                    ),
+                )
+            }.status,
+        )
+
+        // Reject reserved internal port 8088 (400)
+        assertEquals(
+            HttpStatusCode.BadRequest,
+            client.put("/api/settings") {
+                header("X-SimplePBX-CSRF", "1")
+                contentType(ContentType.Application.Json)
+                setBody(
+                    UpdateSystemSettingsRequest(
+                        sipUdpPort = 5060,
+                        sipTcpPort = 5060,
+                        sipTlsPort = 8088,
+                        sipUdpEnabled = false,
+                        sipTcpEnabled = false,
+                        sipTlsEnabled = true,
+                        rtpStart = 10000,
+                        rtpEnd = 10199,
+                        localNets = "10.0.0.0/8",
+                    ),
+                )
+            }.status,
+        )
+
+        // Reject enabled UDP trunk while UDP is disabled (400)
+        assertEquals(
+            HttpStatusCode.BadRequest,
+            client.post("/api/trunks") {
+                header("X-SimplePBX-CSRF", "1")
+                contentType(ContentType.Application.Json)
+                setBody(
+                    SipTrunkRequest(
+                        name = "UdpTrunk",
+                        authMode = "IP_AUTH",
+                        host = "203.0.113.50",
+                        port = 5060,
+                        transport = "udp",
+                        enabled = true,
+                    ),
+                )
+            }.status,
+        )
+
+        // Re-enable UDP, create enabled UDP trunk, then reject disabling UDP (409)
+        assertEquals(
+            HttpStatusCode.OK,
+            client.put("/api/settings") {
+                header("X-SimplePBX-CSRF", "1")
+                contentType(ContentType.Application.Json)
+                setBody(
+                    UpdateSystemSettingsRequest(
+                        sipUdpPort = 5060,
+                        sipTcpPort = 5060,
+                        sipTlsPort = 5065,
+                        sipUdpEnabled = true,
+                        sipTcpEnabled = false,
+                        sipTlsEnabled = true,
+                        rtpStart = 10000,
+                        rtpEnd = 10199,
+                        localNets = "10.0.0.0/8",
+                    ),
+                )
+            }.status,
+        )
+        assertEquals(
+            HttpStatusCode.Created,
+            client.post("/api/trunks") {
+                header("X-SimplePBX-CSRF", "1")
+                contentType(ContentType.Application.Json)
+                setBody(
+                    SipTrunkRequest(
+                        name = "UdpTrunk",
+                        authMode = "IP_AUTH",
+                        host = "203.0.113.50",
+                        port = 5060,
+                        transport = "udp",
+                        enabled = true,
+                    ),
+                )
+            }.status,
+        )
+        assertEquals(
+            HttpStatusCode.Conflict,
+            client.put("/api/settings") {
+                header("X-SimplePBX-CSRF", "1")
+                contentType(ContentType.Application.Json)
+                setBody(
+                    UpdateSystemSettingsRequest(
+                        sipUdpPort = 5060,
+                        sipTcpPort = 5060,
+                        sipTlsPort = 5065,
+                        sipUdpEnabled = false,
+                        sipTcpEnabled = false,
+                        sipTlsEnabled = true,
+                        rtpStart = 10000,
+                        rtpEnd = 10199,
+                        localNets = "10.0.0.0/8",
+                    ),
+                )
+            }.status,
+        )
     }
 
     private fun listTarEntries(gzipTarBytes: ByteArray): Set<String> {

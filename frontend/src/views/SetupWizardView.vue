@@ -113,6 +113,10 @@ async function finishSetup(): Promise<void> {
       await pbxApi.updateSettings({
         sipUdpPort: current.sipUdpPort,
         sipTcpPort: current.sipTcpPort,
+        sipTlsPort: current.sipTlsPort,
+        sipUdpEnabled: current.sipUdpEnabled,
+        sipTcpEnabled: current.sipTcpEnabled,
+        sipTlsEnabled: current.sipTlsEnabled,
         rtpStart: current.rtpStart,
         rtpEnd: current.rtpEnd,
         localNets: form.localNetworks.trim() || current.localNets,

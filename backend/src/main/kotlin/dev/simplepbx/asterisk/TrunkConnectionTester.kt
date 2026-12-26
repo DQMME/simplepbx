@@ -647,15 +647,12 @@ class TrunkConnectionTester(
         var hasError = false
         val details = mutableListOf<String>()
 
-        if (transport == "tls") {
-            val out = runCatching { ami.sendCommand("pjsip show transport transport-tls") }.getOrDefault("")
-            if (out.contains("transport-tls", ignoreCase = true) && !out.contains("Unable to find", ignoreCase = true)) {
-                details.add("transport-tls active")
-            } else {
-                issues.add("Asterisk transport-tls is not active (apply config or restart Asterisk)")
-            }
+        val transportName = "transport-$transport"
+        val out = runCatching { ami.sendCommand("pjsip show transport $transportName") }.getOrDefault("")
+        if (out.contains(transportName, ignoreCase = true) && !out.contains("Unable to find", ignoreCase = true)) {
+            details.add("$transportName active")
         } else {
-            details.add("transport-$transport")
+            issues.add("Asterisk $transportName is not active (enable it in Network & NAT settings and restart Asterisk)")
         }
 
         if (mediaEncryption == "sdes") {

@@ -53,6 +53,10 @@ const downloadingBackup = ref(false)
 const settings = reactive<PbxSettings>({
   sipUdpPort: 5060,
   sipTcpPort: 5060,
+  sipTlsPort: 5061,
+  sipUdpEnabled: true,
+  sipTcpEnabled: true,
+  sipTlsEnabled: true,
   rtpStart: 10000,
   rtpEnd: 10199,
   localNets: '10.0.0.0/8,172.16.0.0/12,192.168.0.0/16',
@@ -62,6 +66,14 @@ const settings = reactive<PbxSettings>({
   autoApply: true,
   timezone: 'Europe/Berlin',
 })
+
+const tcpTlsPortConflict = computed(
+  () => settings.sipTcpEnabled && settings.sipTlsEnabled && settings.sipTcpPort === settings.sipTlsPort,
+)
+
+const allSipTransportsDisabled = computed(
+  () => !settings.sipUdpEnabled && !settings.sipTcpEnabled && !settings.sipTlsEnabled,
+)
 
 const configPreview = ref<ConfigPreview | null>(null)
 const selectedFilename = ref('')
@@ -191,11 +203,19 @@ async function detectServerIp(): Promise<void> {
 }
 
 async function saveSettings(): Promise<void> {
+  if (tcpTlsPortConflict.value) {
+    toast.warning(t('settings.network.tcpTlsPortConflict'))
+    return
+  }
   saving.value = true
   try {
     const saved = await pbxApi.updateSettings({
       sipUdpPort: settings.sipUdpPort,
       sipTcpPort: settings.sipTcpPort,
+      sipTlsPort: settings.sipTlsPort,
+      sipUdpEnabled: settings.sipUdpEnabled,
+      sipTcpEnabled: settings.sipTcpEnabled,
+      sipTlsEnabled: settings.sipTlsEnabled,
       rtpStart: settings.rtpStart,
       rtpEnd: settings.rtpEnd,
       localNets: settings.localNets.trim(),
@@ -547,6 +567,7 @@ onMounted(() => {
         <div>
           <label class="pbx-label">{{ t('settings.network.sipDomain') }}</label>
           <input v-model="settings.pbxDomain" type="text" class="pbx-input font-mono" />
+          <p class="pbx-hint">{{ t('settings.network.sipDomainHint') }}</p>
         </div>
         <div class="sm:col-span-2">
           <label class="pbx-label">{{ t('settings.network.localNetworks') }}</label>
@@ -563,22 +584,99 @@ onMounted(() => {
         </div>
       </div>
 
-      <div class="grid grid-cols-2 gap-4 sm:grid-cols-4">
+      <div class="space-y-3 border-t border-line pt-4">
         <div>
-          <label class="pbx-label">{{ t('settings.network.sipUdpPort') }}</label>
-          <input v-model.number="settings.sipUdpPort" type="number" class="pbx-input font-mono tabular-nums" />
+          <h2 class="text-sm font-medium text-ink">{{ t('settings.network.sipTransportsTitle') }}</h2>
+          <p class="pbx-hint mt-0.5">{{ t('settings.network.sipTransportsHint') }}</p>
+        </div>
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div
+            class="rounded-lg border border-line bg-subtle/40 p-3.5 transition-opacity"
+            :class="!settings.sipUdpEnabled ? 'opacity-60' : ''"
+          >
+            <label class="flex cursor-pointer items-center gap-2 text-sm font-medium text-ink">
+              <input v-model="settings.sipUdpEnabled" type="checkbox" class="h-4 w-4 accent-emerald-600" />
+              <span>{{ t('settings.network.sipUdpLabel') }}</span>
+            </label>
+            <div class="mt-3">
+              <label for="sip-udp-port" class="pbx-label text-xs">{{ t('settings.network.sipUdpPort') }}</label>
+              <input
+                id="sip-udp-port"
+                v-model.number="settings.sipUdpPort"
+                type="number"
+                min="1024"
+                max="65535"
+                :disabled="!settings.sipUdpEnabled"
+                class="pbx-input font-mono tabular-nums disabled:cursor-not-allowed disabled:opacity-50"
+              />
+            </div>
+          </div>
+
+          <div
+            class="rounded-lg border border-line bg-subtle/40 p-3.5 transition-opacity"
+            :class="!settings.sipTcpEnabled ? 'opacity-60' : ''"
+          >
+            <label class="flex cursor-pointer items-center gap-2 text-sm font-medium text-ink">
+              <input v-model="settings.sipTcpEnabled" type="checkbox" class="h-4 w-4 accent-emerald-600" />
+              <span>{{ t('settings.network.sipTcpLabel') }}</span>
+            </label>
+            <div class="mt-3">
+              <label for="sip-tcp-port" class="pbx-label text-xs">{{ t('settings.network.sipTcpPort') }}</label>
+              <input
+                id="sip-tcp-port"
+                v-model.number="settings.sipTcpPort"
+                type="number"
+                min="1024"
+                max="65535"
+                :disabled="!settings.sipTcpEnabled"
+                class="pbx-input font-mono tabular-nums disabled:cursor-not-allowed disabled:opacity-50"
+              />
+            </div>
+          </div>
+
+          <div
+            class="rounded-lg border border-line bg-subtle/40 p-3.5 transition-opacity"
+            :class="!settings.sipTlsEnabled ? 'opacity-60' : ''"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <label class="flex cursor-pointer items-center gap-2 text-sm font-medium text-ink">
+                <input v-model="settings.sipTlsEnabled" type="checkbox" class="h-4 w-4 accent-emerald-600" />
+                <span>{{ t('settings.network.sipTlsLabel') }}</span>
+              </label>
+              <span class="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+                {{ t('settings.network.recommended') }}
+              </span>
+            </div>
+            <div class="mt-3">
+              <label for="sip-tls-port" class="pbx-label text-xs">{{ t('settings.network.sipTlsPort') }}</label>
+              <input
+                id="sip-tls-port"
+                v-model.number="settings.sipTlsPort"
+                type="number"
+                min="1024"
+                max="65535"
+                :disabled="!settings.sipTlsEnabled"
+                class="pbx-input font-mono tabular-nums disabled:cursor-not-allowed disabled:opacity-50"
+              />
+            </div>
+          </div>
+        </div>
+        <p v-if="tcpTlsPortConflict" role="alert" class="text-xs text-rose-600 dark:text-rose-400">
+          {{ t('settings.network.tcpTlsPortConflict') }}
+        </p>
+        <p v-if="allSipTransportsDisabled" role="status" class="text-xs text-amber-700 dark:text-amber-300">
+          {{ t('settings.network.allSipTransportsDisabled') }}
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div>
+          <label for="rtp-port-start" class="pbx-label">{{ t('settings.network.rtpPortStart') }}</label>
+          <input id="rtp-port-start" v-model.number="settings.rtpStart" type="number" class="pbx-input font-mono tabular-nums" />
         </div>
         <div>
-          <label class="pbx-label">{{ t('settings.network.sipTcpPort') }}</label>
-          <input v-model.number="settings.sipTcpPort" type="number" class="pbx-input font-mono tabular-nums" />
-        </div>
-        <div>
-          <label class="pbx-label">{{ t('settings.network.rtpPortStart') }}</label>
-          <input v-model.number="settings.rtpStart" type="number" class="pbx-input font-mono tabular-nums" />
-        </div>
-        <div>
-          <label class="pbx-label">{{ t('settings.network.rtpPortEnd') }}</label>
-          <input v-model.number="settings.rtpEnd" type="number" class="pbx-input font-mono tabular-nums" />
+          <label for="rtp-port-end" class="pbx-label">{{ t('settings.network.rtpPortEnd') }}</label>
+          <input id="rtp-port-end" v-model.number="settings.rtpEnd" type="number" class="pbx-input font-mono tabular-nums" />
         </div>
       </div>
       <p class="text-xs text-ink-subtle">{{ t('settings.network.sipPortRestartNote') }}</p>

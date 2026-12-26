@@ -123,6 +123,10 @@ class ConfigApplyService(
         val settings = SystemSettingsDto(
             sipUdpPort = sRow[SystemSettingsTable.sipUdpPort],
             sipTcpPort = sRow[SystemSettingsTable.sipTcpPort],
+            sipTlsPort = sRow[SystemSettingsTable.sipTlsPort],
+            sipUdpEnabled = sRow[SystemSettingsTable.sipUdpEnabled],
+            sipTcpEnabled = sRow[SystemSettingsTable.sipTcpEnabled],
+            sipTlsEnabled = sRow[SystemSettingsTable.sipTlsEnabled],
             rtpStart = sRow[SystemSettingsTable.rtpStart],
             rtpEnd = sRow[SystemSettingsTable.rtpEnd],
             localNets = sRow[SystemSettingsTable.localNets],
@@ -393,6 +397,17 @@ class ConfigApplyService(
         val s = snapshot.settings
         if (s.sipUdpPort !in 1024..65535) throw ApiException.BadRequest("Invalid sipUdpPort in database")
         if (s.sipTcpPort !in 1024..65535) throw ApiException.BadRequest("Invalid sipTcpPort in database")
+        if (s.sipTlsPort !in 1024..65535) throw ApiException.BadRequest("Invalid sipTlsPort in database")
+        if (s.sipTcpEnabled && s.sipTlsEnabled && s.sipTcpPort == s.sipTlsPort) {
+            throw ApiException.BadRequest("sipTcpPort and sipTlsPort cannot be the same in database")
+        }
+        val reservedTcpPorts = setOf(5038, 8088, 8089)
+        if (s.sipTcpEnabled && s.sipTcpPort in reservedTcpPorts) {
+            throw ApiException.BadRequest("Invalid reserved sipTcpPort in database")
+        }
+        if (s.sipTlsEnabled && s.sipTlsPort in reservedTcpPorts) {
+            throw ApiException.BadRequest("Invalid reserved sipTlsPort in database")
+        }
         if (s.rtpStart !in 1024..65534 || s.rtpEnd !in (s.rtpStart + 10)..65535) {
             throw ApiException.BadRequest("Invalid RTP port range in database")
         }
@@ -412,6 +427,17 @@ class ConfigApplyService(
             AsteriskSanitizer.validateHost(t.host, "trunk.host")
             if (t.port !in 1..65535) throw ApiException.BadRequest("Invalid trunk.port")
             if (t.transport.lowercase() !in allowedTransports) throw ApiException.BadRequest("Invalid trunk.transport")
+            if (t.enabled) {
+                val transportEnabled = when (t.transport.lowercase()) {
+                    "udp" -> s.sipUdpEnabled
+                    "tcp" -> s.sipTcpEnabled
+                    "tls" -> s.sipTlsEnabled
+                    else -> false
+                }
+                if (!transportEnabled) {
+                    throw ApiException.BadRequest("Enabled trunk '${t.name}' uses disabled SIP transport '${t.transport.uppercase()}'")
+                }
+            }
             AsteriskSanitizer.validateUsername(t.username, "trunk.username", allowEmpty = t.authMode == "IP_AUTH")
             AsteriskSanitizer.validateUsername(t.authUsername, "trunk.authUsername", allowEmpty = true)
             AsteriskSanitizer.validatePassword(t.password, "trunk.password", allowEmpty = t.authMode == "IP_AUTH")

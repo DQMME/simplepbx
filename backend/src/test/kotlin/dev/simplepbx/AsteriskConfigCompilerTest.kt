@@ -266,6 +266,40 @@ class AsteriskConfigCompilerTest {
     }
 
     @Test
+    fun `respects custom sipTlsPort and per-transport toggles`() {
+        val snapshot = PbxSnapshot(
+            settings = SystemSettingsDto(
+                sipUdpPort = 5060,
+                sipTcpPort = 5060,
+                sipTlsPort = 5065,
+                sipUdpEnabled = false,
+                sipTcpEnabled = false,
+                sipTlsEnabled = true,
+            ),
+            trunks = emptyList(),
+            extensions = emptyList(),
+            inboundRoutes = emptyList(),
+            outboundRoutes = emptyList(),
+            ringGroups = emptyList(),
+            ivrs = emptyList(),
+            timeGroups = emptyList(),
+            holidays = emptyList(),
+            timeConditions = emptyList(),
+            queues = emptyList(),
+            conferences = emptyList(),
+            audioFiles = emptyList(),
+            mohClasses = listOf(MohClassDto(1, "default", "files")),
+        )
+        val pjsip = AsteriskConfigCompiler.compile(snapshot).first { it.name == "pjsip_simplepbx.conf" }.content
+        assertFalse(pjsip.contains("[transport-udp]"))
+        assertFalse(pjsip.contains("[transport-tcp]"))
+        assertTrue(pjsip.contains("[transport-tls]"))
+        assertTrue(pjsip.contains("bind=0.0.0.0:5065"))
+        assertTrue(pjsip.contains("[transport-ws]"))
+        assertTrue(pjsip.contains("[transport-wss]"))
+    }
+
+    @Test
     fun `is deterministic across runs`() {
         val snapshot = PbxSnapshot(
             settings = SystemSettingsDto(),

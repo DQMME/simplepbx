@@ -221,8 +221,15 @@ const credentialRows = computed(() => {
     rows.push({ label: t('extensions.credentials.voicemailPin'), value: c.voicemailPin })
   }
   if (form.endpointType !== 'WEBRTC') {
-    rows.push({ label: t('extensions.credentials.sipUdpPort'), value: String(c.sipUdpPort) })
-    rows.push({ label: t('extensions.credentials.sipTcpPort'), value: String(c.sipTcpPort) })
+    if (c.sipTlsEnabled !== false) {
+      rows.push({ label: t('extensions.credentials.sipTlsPort'), value: String(c.sipTlsPort) })
+    }
+    if (c.sipUdpEnabled !== false) {
+      rows.push({ label: t('extensions.credentials.sipUdpPort'), value: String(c.sipUdpPort) })
+    }
+    if (c.sipTcpEnabled !== false) {
+      rows.push({ label: t('extensions.credentials.sipTcpPort'), value: String(c.sipTcpPort) })
+    }
   }
   if (form.endpointType !== 'SIP') {
     rows.push({ label: t('extensions.credentials.wsEndpoint'), value: c.wsPath })
