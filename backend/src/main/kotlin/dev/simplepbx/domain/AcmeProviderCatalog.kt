@@ -13,14 +13,14 @@ object AcmeProviderCatalog {
             summaryEn = "Supports both the modern 64-character Netcup REST API key (api.netcup.com) and legacy CCP API credentials.",
             stepsDe = listOf(
                 "Im Netcup-Kundenportal (CCP unter ccp.netcup.net) anmelden.",
-                "Neu (empfohlen): In den API-Einstellungen einen 64-stelligen REST-API-Key erzeugen und NUR in 'NC_Apikey' eintragen — Kundennummer & Passwort bleiben leer.",
-                "Legacy CCP-API: Unter 'Stammdaten / API' API-Key (NC_Apikey) und API-Passwort (NC_Apipw) generieren sowie deine Kundennummer (NC_CID) eintragen.",
+                "Klassische CCP-API (empfohlen für reine IPv4-Docker-Bridges): Unter 'Stammdaten / API' den 50-stelligen API-Key (NC_Apikey) und API-Passwort (NC_Apipw) generieren sowie deine Kundennummer (NC_CID) eintragen (nutzt ccp.netcup.net).",
+                "Neuer 64-stelliger REST-API-Key (api.netcup.com): NUR in 'NC_Apikey' eintragen — Kundennummer & Passwort bleiben leer. Hinweis: Falls api.netcup.com per IPv4 ein falsches Zertifikat liefert (curl error 60), benötigt der acme-Container IPv6 (z. B. network_mode: host) oder alternativ die klassischen CCP-API-Daten.",
                 "Wegen langsamer Netcup-DNS-Synchronisation mindestens 300 Sek. DNS-Wartezeit beibehalten.",
             ),
             stepsEn = listOf(
                 "Sign in to the Netcup Customer Control Panel (ccp.netcup.net).",
-                "Modern REST API (recommended): Generate a 64-character REST API key and paste it ONLY into 'NC_Apikey' — leave customer number and password blank.",
-                "Legacy CCP API: Under 'Master Data / API', generate an API key (NC_Apikey) and API password (NC_Apipw), and enter your customer number (NC_CID).",
+                "Legacy CCP API (recommended on IPv4-only Docker bridges): Under 'Master Data / API', generate the 50-char API key (NC_Apikey) and API password (NC_Apipw), and enter your customer number (NC_CID) (uses ccp.netcup.net).",
+                "Modern 64-char REST API key (api.netcup.com): Paste ONLY the 64-char key into 'NC_Apikey' — leave customer number and password blank. Note: api.netcup.com may require IPv6 (e.g. network_mode: host on the acme container) if Netcup's IPv4 endpoint serves a mismatched TLS cert (curl error 60); otherwise use the legacy CCP API credentials above.",
                 "Keep DNS sleep at 300 seconds or higher because Netcup DNS propagation can be slow.",
             ),
             fields = listOf(

@@ -230,6 +230,7 @@ redact_and_save_log() {
     chown root:"${ASTERISK_GID}" "${tmp_log}" 2>/dev/null || true
     chmod 644 "${tmp_log}"
     mv "${tmp_log}" "${LOG_FILE}"
+    cat "${LOG_FILE}" 2>/dev/null || true
 }
 
 verify_and_install_cert() {
@@ -291,6 +292,7 @@ run_acme_action() {
     run_at="$(now_iso)"
 
     if [ ! -f "${CONFIG_FILE}" ] || [ -L "${CONFIG_FILE}" ]; then
+        echo "[${run_at}] ACME error (${action}): Missing or invalid config.json"
         write_status "error" "${action}" "${run_at}" "${LAST_SUCCESS_AT}" "" "" "false" "false" "Missing or invalid config.json"
         return 1
     fi
@@ -308,10 +310,12 @@ run_acme_action() {
     fi
 
     if ! validate_domain "${domain}"; then
+        echo "[${run_at}] ACME error (${action}): Invalid domain name"
         write_status "error" "${action}" "${run_at}" "${LAST_SUCCESS_AT}" "${domain}" "${dns_hook}" "${staging}" "false" "Invalid domain name"
         return 1
     fi
     if ! validate_hook "${dns_hook}"; then
+        echo "[${run_at}] ACME error (${action}): Invalid or unsupported DNS hook: ${dns_hook}"
         write_status "error" "${action}" "${run_at}" "${LAST_SUCCESS_AT}" "${domain}" "${dns_hook}" "${staging}" "false" "Invalid or unsupported DNS hook: ${dns_hook}"
         return 1
     fi
@@ -330,6 +334,7 @@ run_acme_action() {
             zerossl) server_arg="zerossl" ;;
             buypass) server_arg="buypass" ;;
             *)
+                echo "[${run_at}] ACME error (${action}): Unsupported CA server: ${ca_raw}"
                 write_status "error" "${action}" "${run_at}" "${LAST_SUCCESS_AT}" "${domain}" "${dns_hook}" "${staging}" "false" "Unsupported CA server: ${ca_raw}"
                 return 1
                 ;;
@@ -472,7 +477,16 @@ run_acme_action() {
 
     # acme.sh exit code 2 means certificate is valid and skipped renewal (not an error).
     if [ "${rc}" -ne 0 ] && [ "${rc}" -ne 2 ]; then
-        err_msg="$(tail -n 30 "${raw_log}" | grep -E 'Error|error|invalid|denied|fail|Unauthorized' | tail -n 1 | cut -c 1-240 || true)"
+        err_msg="$(tail -n 30 "${raw_log}" \
+            | grep -E 'Error|error|invalid|denied|fail|Unauthorized|No Credentials|cannot be managed|not found|timed out' \
+            | grep -Ev "Error (adding|rm) TXT record to domain:|Please add '--debug'|How-to-debug-acme\.sh" \
+            | tail -n 2 \
+            | tr '\n' ' ' \
+            | sed 's/  */ /g; s/^ //; s/ $//' \
+            | cut -c 1-360 || true)"
+        if [ -z "${err_msg}" ]; then
+            err_msg="$(tail -n 30 "${raw_log}" | grep -E 'Error|error|invalid|denied|fail|Unauthorized' | tail -n 1 | cut -c 1-240 || true)"
+        fi
         [ -n "${err_msg}" ] || err_msg="acme.sh exited with code ${rc}"
         # Redact error summary too before writing status.json
         printf '%s\n' "${err_msg}" > "${work_tmp}/err.raw"
@@ -516,6 +530,9 @@ fi
 
 LAST_HEARTBEAT=0
 LAST_CRON="$(now_epoch)"
+
+hook_count="$(printf '%s' "${HOOKS_JSON}" | jq 'length' 2>/dev/null || echo 0)"
+echo "[$(now_iso)] ACME worker started (acme.sh ${ACME_VERSION}, ${hook_count} DNS hooks available)"
 
 write_heartbeat false
 if [ ! -f "${STATUS_FILE}" ]; then
