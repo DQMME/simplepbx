@@ -1,0 +1,42 @@
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Kotlin / Gradle
+backend/.gradle/
+backend/build/
+backend/**/build/
+!backend/gradle/wrapper/gradle-wrapper.jar
+*.hprof
+
+# Node / Vue
+frontend/node_modules/
+frontend/dist/
+frontend/coverage/
+frontend/.vitest/
+*.tsbuildinfo
+
+# Local data & SQLite
+data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.secret
+*.pem
+*.key
+
+# IDE & OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Logs & temp
+*.log
+tmp/
+__pycache__/
+*.pyc
