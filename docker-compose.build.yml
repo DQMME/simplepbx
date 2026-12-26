@@ -1,0 +1,7 @@
+services:
+  asterisk:
+    build: ./docker/asterisk
+    pull_policy: build
+  simplepbx:
+    build: .
+    pull_policy: build

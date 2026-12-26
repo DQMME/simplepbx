@@ -2,14 +2,26 @@
 
 SimplePBX runs cleanly via Docker Compose on a VPS, inside **Dokploy**, on a local LAN server, or by exporting its generated Asterisk config to a native Linux installation.
 
-## Prebuilt GHCR Images
+## Prebuilt GHCR Images (Default)
 
-After the CI pipeline passes backend tests, frontend checks, and the 14-scenario live SIP sandbox, both `linux/amd64` images are pushed to GitHub Container Registry:
+`docker-compose.yml` uses the prebuilt `linux/amd64` images from GitHub Container Registry by default (published only after backend tests, frontend checks, and the 14-scenario live SIP sandbox pass):
 
 - `ghcr.io/dqmme/simplepbx:latest`
 - `ghcr.io/dqmme/simplepbx-asterisk:latest`
 
-Replace `build: .` and `build: ./docker/asterisk` in `docker-compose.yml` (or a Compose override) with the matching `image:` lines to deploy without building locally.
+Pin a specific release tag via `SIMPLEPBX_VERSION` in `.env` (defaults to `latest`).
+
+## Building from Source
+
+If you prefer to build both images locally instead of pulling from GHCR, clone the repository and layer [`../docker-compose.build.yml`](../docker-compose.build.yml):
+
+```bash
+git clone https://github.com/DQMME/simplepbx.git
+cd simplepbx
+cp .env.example .env
+sed -i "s|^ASTERISK_AMI_SECRET=.*|ASTERISK_AMI_SECRET=$(openssl rand -hex 32)|" .env
+docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+```
 
 ## Reverse Proxy (Dokploy, Traefik, Caddy, nginx)
 

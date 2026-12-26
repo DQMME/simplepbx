@@ -15,6 +15,7 @@
 | `AMI_BIND_ADDR` | `0.0.0.0` (`127.0.0.1` in host override) | Interface AMI binds to inside the `asterisk` container. |
 | `ASTERISK_AMI_PERMIT` | loopback + RFC1918 | Comma-separated IP/netmask list allowed to connect to AMI. |
 | `SIMPLEPBX_PORT` | `8080` | Web UI, REST API, and WebSocket port. |
+| `SIMPLEPBX_VERSION` | `latest` | Image tag pulled for `ghcr.io/dqmme/simplepbx` and `simplepbx-asterisk`. |
 | `SIMPLEPBX_BIND_ADDR` | `127.0.0.1` | Host interface to publish `SIMPLEPBX_PORT` on (bridge mode). |
 | `SIMPLEPBX_DATA_DIR` | `./data` (`/data` in Compose) | Directory holding `simplepbx.db` and `jwt.secret`. |
 | `SIMPLEPBX_ASTERISK_CONF_DIR` | `/etc/asterisk/simplepbx` | Directory where generated `*_simplepbx.conf` files are written. |

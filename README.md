@@ -27,17 +27,19 @@
 
 ## Quick Start
 
+Pull the prebuilt GHCR images (`ghcr.io/dqmme/simplepbx` and `ghcr.io/dqmme/simplepbx-asterisk`) and start the stack:
+
 ```bash
-git clone https://github.com/DQMME/simplepbx.git
-cd simplepbx
+curl -fsSLO https://raw.githubusercontent.com/DQMME/simplepbx/main/docker-compose.yml
+curl -fsSLO https://raw.githubusercontent.com/DQMME/simplepbx/main/.env.example
 cp .env.example .env
 sed -i "s|^ASTERISK_AMI_SECRET=.*|ASTERISK_AMI_SECRET=$(openssl rand -hex 32)|" .env
-docker compose up -d --build
+docker compose up -d
 ```
 
 Open **`http://127.0.0.1:8080`** and complete the 3-step Setup Wizard.
 
-> Prebuilt `linux/amd64` images are also published to GHCR: `ghcr.io/dqmme/simplepbx:latest` and `ghcr.io/dqmme/simplepbx-asterisk:latest` — see [Deployment](docs/deployment.md).
+> **Prefer building from source?** Clone the repo and run `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build` — see [Deployment](docs/deployment.md).
 
 ## Documentation
 

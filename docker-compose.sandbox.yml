@@ -1,5 +1,11 @@
 services:
+  asterisk:
+    build: ./docker/asterisk
+    pull_policy: build
+
   simplepbx:
+    build: .
+    pull_policy: build
     environment:
       SIMPLEPBX_COOKIE_SECURE: "false"
       ASTERISK_AMI_ENABLED: "true"

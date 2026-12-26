@@ -1,6 +1,7 @@
 services:
   asterisk:
-    build: ./docker/asterisk
+    image: ghcr.io/dqmme/simplepbx-asterisk:${SIMPLEPBX_VERSION:-latest}
+    # To build from source instead, use docker-compose.build.yml
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
@@ -41,7 +42,8 @@ services:
       start_period: 15s
 
   simplepbx:
-    build: .
+    image: ghcr.io/dqmme/simplepbx:${SIMPLEPBX_VERSION:-latest}
+    # To build from source instead, use docker-compose.build.yml
     restart: unless-stopped
     depends_on:
       asterisk:
