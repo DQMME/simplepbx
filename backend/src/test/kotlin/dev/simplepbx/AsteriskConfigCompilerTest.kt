@@ -176,7 +176,7 @@ class AsteriskConfigCompilerTest {
         assertTrue(pjsip.contains("endpoint=trunk-1"))
         assertTrue(pjsip.contains("dtmf_mode=rfc4733"))
         assertTrue(pjsip.contains("outbound_proxy=sip:sip-trunk.telekom.de\\;lr\\;transport=tcp"))
-        assertTrue(pjsip.contains("method=default"))
+        assertTrue(pjsip.contains("method=tlsv1_2"))
         assertTrue(pjsip.contains("max_random_initial_delay=0"))
         assertTrue(pjsip.contains("media_encryption=sdes"))
         assertTrue(pjsip.contains("outbound_proxy=sip:sip.sipgate.de:5061\\;lr\\;transport=tls"))

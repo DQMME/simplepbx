@@ -23,6 +23,29 @@ sed -i "s|^ASTERISK_AMI_SECRET=.*|ASTERISK_AMI_SECRET=$(openssl rand -hex 32)|" 
 docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 ```
 
+## Firewall & Required Ports
+
+Allow these ports in your host firewall (`ufw`/`nftables`), your cloud provider firewall (Hetzner, AWS, etc.), or forward them on your home router:
+
+| Port | Protocol | Purpose | Exposure |
+|---|---|---|---|
+| `5060` | `udp` + `tcp` | SIP signaling (`chan_pjsip`) | Public or LAN/VPN |
+| `5061` | `tcp` | SIP-TLS signaling (`chan_pjsip`) | Public or LAN/VPN |
+| `10000–10199` | `udp` | RTP / SRTP media audio | **Required** (otherwise calls ring with no audio) |
+| `5038` | `tcp` | Asterisk AMI | **Internal only — never expose** |
+| `8088` / `8089` | `tcp` | Asterisk HTTP/WS & HTTPS/WSS | **Internal only — never expose** |
+
+Example with `ufw`:
+
+```bash
+sudo ufw allow 5060/udp
+sudo ufw allow 5060/tcp
+sudo ufw allow 5061/tcp
+sudo ufw allow 10000:10199/udp
+```
+
+> **VPN note:** Avoid routing VoIP calls through **OpenVPN (especially TCP mode)** — TCP-over-TCP jitter causes choppy, noisy audio, and VPN subnets (`10.x`/`172.x`) match `local_net` by default and break NAT rewriting for RTP. Prefer direct TLS/SRTP or UDP WireGuard if you need a VPN.
+
 ## Reverse Proxy (Dokploy, Traefik, Caddy, nginx)
 
 `simplepbx` binds to `127.0.0.1:8080` by default. Terminate TLS in front of port `8080` with WebSocket forwarding enabled for `/ws/events` and `/ws/sip`, and configure:
@@ -55,6 +78,7 @@ services:
     environment:
       ASTERISK_AMI_USER: ${ASTERISK_AMI_USER:-simplepbx}
       ASTERISK_AMI_SECRET: ${ASTERISK_AMI_SECRET:?ASTERISK_AMI_SECRET must be set}
+      ASTERISK_CERT_CN: ${ASTERISK_CERT_CN:-simplepbx.local}
       TZ: ${TZ:-Europe/Berlin}
     ports:
       - "5060:5060/udp"
@@ -121,7 +145,35 @@ volumes:
   asterisk-voicemail:
 ```
 
-> **Prevent one-way audio:** After completing the Setup Wizard, open **Settings → Network/NAT** and set your server's public IPv4 as **External IP**, then apply the configuration. Without it, Asterisk advertises the Docker bridge address (`172.x.x.x`) in SIP/SDP headers.
+> **Prevent one-way or silent audio:**
+> 1. Open `5060/udp`, `5060/tcp`, `5061/tcp`, and **`10000-10199/udp`** in your server/cloud firewall (see [Firewall & Required Ports](#firewall--required-ports)).
+> 2. After completing the Setup Wizard, open **Settings → Network & NAT** and set your server's public IPv4 (`curl -4 ifconfig.me`) as **External IP**, then save/apply. Without it, Asterisk advertises the Docker bridge address (`172.x.x.x`) in SIP/SDP headers.
+
+## SIP-TLS Certificate (Port 5061)
+
+On first start, Asterisk auto-generates a **self-signed** TLS/DTLS certificate in the `asterisk-keys` volume (`/etc/asterisk/keys/asterisk.pem` and `asterisk.key`) using `ASTERISK_CERT_CN` as its Common Name.
+
+- **Outbound SIP trunks** (e.g. sipgate TLS `5061`) verify the provider's certificate against `/etc/ssl/certs/ca-certificates.crt` — this works out of the box with no extra certificate setup.
+- **Inbound SIP-TLS clients** (such as Linphone on port `5061`) validate the server certificate strictly and fail with `ioerror` against the self-signed certificate by default.
+
+Choose one of these options for client connections:
+
+1. **Built-in WebRTC Softphone / PWA (recommended):** uses HTTPS and `/ws/sip` behind your reverse proxy, so it automatically trusts your Let's Encrypt certificate.
+2. **SIP over TCP or UDP (`5060`):** works immediately in Linphone, Zoiper, and desk phones without changing certificates (optionally tunnel over UDP WireGuard for encryption).
+3. **Install a CA-signed certificate for port `5061`:** copy `fullchain.pem` to `/etc/asterisk/keys/asterisk.pem` (`0640`, `asterisk:asterisk`) and `privkey.pem` to `/etc/asterisk/keys/asterisk.key` (`0600`, `asterisk:asterisk`) as **regular files** (`entrypoint.sh` refuses symlinks in `/etc/asterisk/keys/` for security), set `ASTERISK_CERT_CN` to match your domain, and reload after each renewal:
+
+   ```bash
+   asterisk -rx "module reload res_pjsip.so"
+   ```
+
+## Troubleshooting Audio & SIP Clients
+
+| Symptom | Likely Cause | Fix |
+|---|---|---|
+| Linphone reports `ioerror` on TLS `5061` | Self-signed certificate on port `5061`, closed `5061/tcp` port, or legacy config still using `method=default` (TLS 1.0 in Asterisk 22) | Update to the latest `simplepbx-asterisk` image (`method=tlsv1_2`), open `5061/tcp`, and either install a CA-signed cert (above), switch Linphone to TCP/UDP `5060`, or use the WebRTC PWA softphone. |
+| Calls ring and answer, but total silence in both directions | **External IP** is blank (SDP advertises `172.x.x.x`) and/or UDP `10000–10199` is blocked by the firewall | Set your server's public IPv4 in **Settings → Network & NAT**, apply config, and open `10000-10199/udp` (plus `5060/udp`) in host + cloud firewalls. |
+| One-way, choppy, or noisy audio while connected via OpenVPN | OpenVPN subnet (`10.x`/`172.x`) matches `local_net` (breaking NAT rewriting) and TCP/mobile VPN jitter drops RTP packets | Disconnect OpenVPN and test directly with **External IP** set and UDP `10000–10199` open (or use UDP WireGuard). |
+| Unsure whether the problem is the phone or the SIP trunk | Isolating internal vs trunk audio | Dial **`*43`** (Echo Test) from your phone first; only debug trunk/provider settings once `*43` echoes your voice cleanly. |
 
 ## Host Network Mode (LAN / Large RTP Ranges)
 

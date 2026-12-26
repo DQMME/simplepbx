@@ -495,10 +495,23 @@ onMounted(() => {
 
     <!-- Network & NAT -->
     <form v-if="tab === 'network'" class="pbx-card space-y-5 p-6" @submit.prevent="saveSettings">
+      <div
+        v-if="!settings.externalIp.trim()"
+        role="alert"
+        class="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300"
+      >
+        {{ t('settings.network.externalIpMissingWarning') }}
+      </div>
       <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div>
           <label class="pbx-label">{{ t('settings.network.externalIp') }}</label>
-          <input v-model="settings.externalIp" type="text" class="pbx-input font-mono tabular-nums" />
+          <input
+            v-model="settings.externalIp"
+            type="text"
+            class="pbx-input font-mono tabular-nums"
+            placeholder="203.0.113.10"
+          />
+          <p class="pbx-hint">{{ t('settings.network.externalIpHint') }}</p>
         </div>
         <div>
           <label class="pbx-label">{{ t('settings.network.sipDomain') }}</label>
@@ -507,6 +520,7 @@ onMounted(() => {
         <div class="sm:col-span-2">
           <label class="pbx-label">{{ t('settings.network.localNetworks') }}</label>
           <input v-model="settings.localNets" type="text" class="pbx-input font-mono text-xs" />
+          <p class="pbx-hint">{{ t('settings.network.localNetworksHint') }}</p>
         </div>
         <div>
           <label class="pbx-label">{{ t('settings.network.stunServer') }}</label>

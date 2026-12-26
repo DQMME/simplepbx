@@ -307,7 +307,7 @@ object AsteriskConfigCompiler {
         appendLine("priv_key_file=/etc/asterisk/keys/asterisk.key")
         appendLine("ca_list_file=/etc/ssl/certs/ca-certificates.crt")
         appendLine("verify_server=yes")
-        appendLine("method=default")
+        appendLine("method=tlsv1_2")
         localNets.forEach { appendLine("local_net=$it") }
         if (settings.externalIp.isNotBlank()) {
             appendLine("external_media_address=${settings.externalIp}")

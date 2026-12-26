@@ -238,7 +238,7 @@ cert_file=/etc/asterisk/keys/asterisk.pem
 priv_key_file=/etc/asterisk/keys/asterisk.key
 ca_list_file=/etc/ssl/certs/ca-certificates.crt
 verify_server=yes
-method=default
+method=tlsv1_2
 
 [transport-ws]
 type=transport
@@ -268,6 +268,22 @@ do
         : > "${SIMPLEPBX_CONF_DIR}/${inc}"
     fi
 done
+
+# Migrate existing generated configs from method=default (TLS 1.0 in Asterisk 22) to method=tlsv1_2.
+if [ -f "${SIMPLEPBX_CONF_DIR}/pjsip_simplepbx.conf" ] && [ ! -L "${SIMPLEPBX_CONF_DIR}/pjsip_simplepbx.conf" ] && grep -qx 'method=default' "${SIMPLEPBX_CONF_DIR}/pjsip_simplepbx.conf"; then
+    trap cleanup_tmp EXIT INT TERM
+    TMP_DIR="$(mktemp -d)"
+    chmod 700 "${TMP_DIR}"
+    PJSIP_TMP="${TMP_DIR}/pjsip_simplepbx.conf"
+    sed 's/^method=default$/method=tlsv1_2/' "${SIMPLEPBX_CONF_DIR}/pjsip_simplepbx.conf" > "${PJSIP_TMP}"
+    chown asterisk:asterisk "${PJSIP_TMP}"
+    chmod 660 "${PJSIP_TMP}"
+    mv "${PJSIP_TMP}" "${SIMPLEPBX_CONF_DIR}/pjsip_simplepbx.conf"
+    rm -rf "${TMP_DIR}"
+    TMP_DIR=""
+    trap - EXIT INT TERM
+    echo "Migrated pjsip_simplepbx.conf TLS method from default to tlsv1_2"
+fi
 
 # Ensure ownership and setgid group permissions so asterisk and simplepbx share volumes cleanly.
 chown -R asterisk:asterisk \

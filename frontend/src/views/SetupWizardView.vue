@@ -298,7 +298,6 @@ async function finishSetup(): Promise<void> {
             <div>
               <label for="setup-ext-ip" class="pbx-label">
                 {{ t('auth.externalIp') }}
-                <span class="font-normal text-ink-subtle">({{ t('common.optional') }})</span>
               </label>
               <input
                 id="setup-ext-ip"

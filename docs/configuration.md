@@ -11,7 +11,7 @@
 | `ASTERISK_AMI_ENABLED` | `true` | Enable or disable AMI connection (used by tests). |
 | `ASTERISK_HTTP_HOST` | `127.0.0.1` (`asterisk` in Compose) | Upstream Asterisk HTTP/WS host for `/ws/sip`. |
 | `ASTERISK_HTTP_PORT` | `8088` | Upstream Asterisk HTTP/WS port. |
-| `ASTERISK_CERT_CN` | `simplepbx.local` | Common Name for Asterisk's self-signed TLS/DTLS certificate. |
+| `ASTERISK_CERT_CN` | `simplepbx.local` | Common Name for Asterisk's auto-generated self-signed TLS/DTLS certificate (see [SIP-TLS Certificate](deployment.md#sip-tls-certificate-port-5061)). |
 | `AMI_BIND_ADDR` | `0.0.0.0` (`127.0.0.1` in host override) | Interface AMI binds to inside the `asterisk` container. |
 | `ASTERISK_AMI_PERMIT` | loopback + RFC1918 | Comma-separated IP/netmask list allowed to connect to AMI. |
 | `SIMPLEPBX_PORT` | `8080` | Web UI, REST API, and WebSocket port. |
@@ -24,7 +24,7 @@
 | `SIMPLEPBX_VOICEMAIL_DIR` | `/var/spool/asterisk/voicemail` | Asterisk voicemail spool directory. |
 | `SIMPLEPBX_JWT_SECRET` | *(auto)* | Optional JWT HMAC secret (min. 32 chars). Auto-generated at `/data/jwt.secret` (`0600`) if empty. |
 | `SIMPLEPBX_COOKIE_SECURE` | `false` | Set `true` when serving over HTTPS. |
-| `SIMPLEPBX_TRUST_FORWARDED_HEADERS` | `false` | Set `true` behind a trusted reverse proxy (pass into Compose manually). |
+| `SIMPLEPBX_TRUST_FORWARDED_HEADERS` | `false` | Set `true` behind a trusted reverse proxy. |
 | `SIMPLEPBX_PUBLIC_ORIGINS` | *(empty)* | Comma-separated allowed origins for CSRF & WebSocket checks. |
 | `SIMPLEPBX_SETUP_TOKEN` | *(empty)* | Optional one-time token required by `POST /api/auth/setup`. |
 | `SIMPLEPBX_RATE_LIMIT_MAX` | `10` | Max auth attempts per minute before returning HTTP `429`. |

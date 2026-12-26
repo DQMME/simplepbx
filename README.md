@@ -27,6 +27,8 @@
 
 ## Quick Start
 
+### 1. Start the stack
+
 Pull the prebuilt GHCR images (`ghcr.io/dqmme/simplepbx` and `ghcr.io/dqmme/simplepbx-asterisk`) and start the stack:
 
 ```bash
@@ -37,7 +39,40 @@ sed -i "s|^ASTERISK_AMI_SECRET=.*|ASTERISK_AMI_SECRET=$(openssl rand -hex 32)|" 
 docker compose up -d
 ```
 
-Open **`http://127.0.0.1:8080`** and complete the 3-step Setup Wizard.
+> **Behind HTTPS / reverse proxy (Dokploy, Traefik, Caddy, nginx)?** Also set `SIMPLEPBX_COOKIE_SECURE=true`, `SIMPLEPBX_TRUST_FORWARDED_HEADERS=true`, and `SIMPLEPBX_PUBLIC_ORIGINS=https://pbx.example.com` in `.env` — see [Reverse Proxy Deployment](docs/deployment.md#reverse-proxy-dokploy-traefik-caddy-nginx).
+
+### 2. Open required firewall / router ports
+
+Docker publishes the SIP/RTP ports, but your **host firewall, cloud firewall (Hetzner, AWS, etc.), or home router** must allow them explicitly:
+
+| Port | Protocol | Purpose |
+|---|---|---|
+| `5060` | `udp` + `tcp` | SIP signaling |
+| `5061` | `tcp` | SIP-TLS signaling |
+| `10000–10199` | `udp` | **RTP / SRTP audio** *(required — without this, calls ring with no audio)* |
+
+Example with `ufw`:
+
+```bash
+sudo ufw allow 5060/udp
+sudo ufw allow 5060/tcp
+sudo ufw allow 5061/tcp
+sudo ufw allow 10000:10199/udp
+```
+
+Never expose ports `5038` (AMI), `8088`, or `8089` (Asterisk HTTP/WS) publicly.
+
+### 3. Run the Setup Wizard & set your External IP
+
+Open **`http://127.0.0.1:8080`** (or your HTTPS domain) and complete the 3-step Setup Wizard.
+
+In **Step 2** (or later under **Settings → Network & NAT**), enter your server's public IPv4 address under **External IP** (find it with `curl -4 ifconfig.me`) and apply the configuration. Without it, Asterisk advertises its internal Docker bridge IP (`172.x.x.x`) in SDP headers and calls have one-way or no audio.
+
+### 4. Connect a phone & test audio
+
+- **Built-in WebRTC Softphone / PWA** *(recommended)*: open SimplePBX over HTTPS and use the integrated browser phone — it reuses your reverse proxy's TLS certificate and works immediately.
+- **External SIP app / desk phone** (Linphone, Zoiper, Yealink, etc.): start with **UDP or TCP port `5060`**. For **SIP-TLS on port `5061`**, strict clients like Linphone reject the auto-generated self-signed certificate unless you install a CA-signed cert (e.g. Let's Encrypt) — see [SIP-TLS Certificate (Port 5061)](docs/deployment.md#sip-tls-certificate-port-5061).
+- Dial **`*43`** (Echo Test) first to confirm two-way audio before testing external SIP trunks.
 
 > **Prefer building from source?** Clone the repo and run `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build` — see [Deployment](docs/deployment.md).
 
