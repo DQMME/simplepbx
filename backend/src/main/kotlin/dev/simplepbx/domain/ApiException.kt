@@ -28,8 +28,8 @@ open class ApiException(
     class Unauthorized(message: String = "Authentication required", code: String = "UNAUTHORIZED") :
         ApiException(HttpStatusCode.Unauthorized, code, message)
 
-    class Forbidden(message: String = "Forbidden", code: String = "FORBIDDEN") :
-        ApiException(HttpStatusCode.Forbidden, code, message)
+    class Forbidden(message: String = "Forbidden", code: String = "FORBIDDEN", details: JsonElement? = null) :
+        ApiException(HttpStatusCode.Forbidden, code, message, details)
 
     class NotFound(message: String = "Resource not found", code: String = "NOT_FOUND") :
         ApiException(HttpStatusCode.NotFound, code, message)

@@ -5,16 +5,33 @@ import com.auth0.jwt.JWT
 import com.auth0.jwt.algorithms.Algorithm
 import com.auth0.jwt.exceptions.JWTVerificationException
 import dev.simplepbx.domain.ApiException
+import dev.simplepbx.domain.ApiScope
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.time.Instant
 import java.util.Date
 
+enum class AuthKind {
+    SESSION,
+    API_TOKEN,
+}
+
 data class AuthPrincipal(
     val userId: Int,
     val username: String,
     val tokenVersion: Int,
-)
+    val kind: AuthKind = AuthKind.SESSION,
+    val tokenId: Int? = null,
+    val tokenName: String? = null,
+    val tokenPrefix: String? = null,
+    val scopes: Set<String> = emptySet(),
+    val expiresAt: String? = null,
+) {
+    val isSession: Boolean
+        get() = kind == AuthKind.SESSION
+
+    fun hasScope(scope: ApiScope): Boolean = isSession || scope.id in scopes
+}
 
 class AuthService(jwtSecret: String) {
     private val algorithm = Algorithm.HMAC256(jwtSecret)

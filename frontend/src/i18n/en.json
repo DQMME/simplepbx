@@ -106,6 +106,8 @@
     "conferences": "Conferences",
     "voicemail": "Voicemail",
     "audio": "Audio & MoH",
+    "apiTokens": "API Tokens",
+    "apiDocs": "API Docs",
     "settings": "Settings"
   },
   "topbar": {
@@ -876,6 +878,11 @@
     },
     "security": {
       "confirmPassword": "Confirm current password",
+      "apiTokens": {
+        "title": "REST API & Tokens",
+        "subtitle": "Create scoped, expiring Bearer tokens for automations, monitoring, or CRM integrations.",
+        "manageBtn": "Manage tokens"
+      },
       "totp": {
         "title": "Authenticator App (TOTP)",
         "subtitle": "Protect sign-in with 6-digit one-time codes from an authenticator app.",
@@ -1105,6 +1112,145 @@
       "unconnectedPort": "Output \"{port}\" is unconnected (call will end).",
       "unguardedCycle": "Infinite loop detected without a ring or menu pause.",
       "routeNameRequired": "Please enter a route name first."
+    }
+  },
+  "apiTokens": {
+    "title": "API Tokens",
+    "subtitle": "Manage Bearer tokens with granular permissions and expiration dates for the SimplePBX REST API.",
+    "openDocs": "Open API Docs",
+    "newToken": "New token",
+    "createTitle": "Create API Token",
+    "editTitle": "Edit API Token",
+    "createBtn": "Create token",
+    "createdSuccess": "API token created.",
+    "revealTitle": "Copy token “{name}” now",
+    "revealHint": "For security reasons this secret is shown only once. Only its SHA-256 hash is stored.",
+    "copyToken": "Copy token",
+    "copyCurl": "Copy cURL",
+    "testInDocs": "Test in API Docs",
+    "emptyTitle": "No API tokens yet",
+    "emptyDescription": "Create a least-privilege token to automate SimplePBX from scripts, Home Assistant, or a CRM.",
+    "neverExpires": "Never expires",
+    "expired": "Expired",
+    "expiringSoon": "Expiring soon",
+    "expiresInHours": "in {count} h",
+    "expiresInDays": "in {count} day | in {count} days",
+    "neverUsed": "Never used",
+    "sensitive": "Sensitive",
+    "nameRequired": "Please enter a token name.",
+    "scopesRequired": "Please select at least one permission scope.",
+    "customExpiryRequired": "Please choose an expiration date.",
+    "expiryMustBeFuture": "Expiration date must be in the future.",
+    "revokeTitle": "Revoke token?",
+    "revokeMessage": "Token “{name}” will stop working immediately. Clients using it will receive HTTP 401.",
+    "revokeBtn": "Revoke",
+    "revokedSuccess": "API token revoked.",
+    "stats": {
+      "active": "Active",
+      "expiringSoon": "Expiring ≤ 7 days",
+      "expired": "Expired",
+      "baseUrl": "API Base URL"
+    },
+    "columns": {
+      "name": "Name & Prefix",
+      "scopes": "Permissions",
+      "expires": "Expiration",
+      "lastUsed": "Last used"
+    },
+    "expiryPresets": {
+      "7d": "7 days",
+      "30d": "30 days",
+      "90d": "90 days",
+      "365d": "1 year",
+      "custom": "Custom",
+      "never": "Never"
+    },
+    "form": {
+      "nameLabel": "Name",
+      "namePlaceholder": "e.g. Monitoring, CRM Sync, Provisioning",
+      "nameHint": "Shown in the list so tokens are easy to identify and revoke.",
+      "expiryLabel": "Expiration",
+      "customExpiryLabel": "Expiry date & time (local time)",
+      "neverWarning": "Tokens without an expiration date remain valid until revoked manually.",
+      "scopesLabel": "Permissions (Scopes)",
+      "selectedCount": "{count} selected",
+      "clearAll": "Clear all",
+      "selectGroup": "Select group",
+      "deselectGroup": "Deselect group"
+    },
+    "groups": {
+      "dashboard": "Dashboard & Live Control",
+      "extensions": "Extensions",
+      "trunks": "SIP Trunks",
+      "routing": "Routing, IVR & Services",
+      "cdrs": "Call Logs (CDR)",
+      "voicemail": "Voicemail",
+      "audio": "Audio & MoH",
+      "config": "Asterisk Configuration",
+      "system": "System, ACME & Backups"
+    }
+  },
+  "apiDocs": {
+    "title": "API Documentation",
+    "searchPlaceholder": "Search endpoint or scope…",
+    "auth": {
+      "session": "Session",
+      "apiToken": "API Token",
+      "verify": "Verify",
+      "scopesShort": "scopes",
+      "enterToken": "Please enter an API token (spbx_...).",
+      "verifiedToast": "Token valid: {name}"
+    },
+    "nav": {
+      "quickStart": "Quick Start & Auth",
+      "scopes": "Permission Scopes"
+    },
+    "quickStart": {
+      "title": "Quick Start & Authentication",
+      "intro": "The SimplePBX REST API ships with a live OpenAPI 3.1.0 specification. All endpoints speak JSON and enforce granular Bearer token scopes.",
+      "baseUrl": "Base URL for this instance",
+      "authTitle": "Sending your Bearer token",
+      "authBody": "Pass your token via the Authorization: Bearer <token> header. Bearer-authenticated requests do not require X-SimplePBX-CSRF. Tokens entered in the playground stay strictly in memory and are never persisted in browser storage.",
+      "errorsTitle": "Error format & status codes",
+      "errorsBody": "Errors always return a consistent JSON envelope with a machine-readable error.code and human-readable message.",
+      "meaning": "Meaning",
+      "status200": "Request succeeded.",
+      "status400": "Validation error or malformed JSON.",
+      "status401": "Missing, invalid, or expired token.",
+      "status403": "Token lacks the required scope or the endpoint requires a browser session.",
+      "status409": "Conflict (e.g. duplicate number or resource is still referenced).",
+      "status429": "Rate limit exceeded."
+    },
+    "scopes": {
+      "title": "Permission Scopes",
+      "subtitle": "Click any endpoint badge to jump straight to its reference and interactive playground.",
+      "level": "Level",
+      "endpoints": "Endpoints"
+    },
+    "endpoint": {
+      "public": "Public",
+      "tokenAllowed": "Allowed by token",
+      "tokenMissingScope": "Scope missing in token",
+      "parameters": "Parameters",
+      "in": "In",
+      "type": "Type",
+      "requestBody": "Request Body",
+      "responses": "Responses"
+    },
+    "playground": {
+      "title": "Try it",
+      "includeToken": "Include token",
+      "mutatingWarning": "This request modifies live PBX data or triggers an action on Asterisk.",
+      "pathParams": "Path parameters",
+      "queryParams": "Query parameters",
+      "requestBody": "JSON Body",
+      "formatJson": "Format",
+      "invalidJson": "Request body is not valid JSON.",
+      "missingPathParam": "Please fill in all path parameters.",
+      "missingToken": "Enter an API token above or switch back to Session mode.",
+      "missingFile": "Please choose a file first.",
+      "send": "Send request",
+      "sending": "Sending…"
     }
   }
 }

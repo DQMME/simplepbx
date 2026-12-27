@@ -110,6 +110,18 @@ const router = createRouter({
           component: () => import('@/views/SettingsView.vue'),
           meta: { titleKey: 'nav.settings' },
         },
+        {
+          path: 'api-tokens',
+          name: 'api-tokens',
+          component: () => import('@/views/ApiTokensView.vue'),
+          meta: { titleKey: 'nav.apiTokens' },
+        },
+        {
+          path: 'api-docs',
+          name: 'api-docs',
+          component: () => import('@/views/ApiDocsView.vue'),
+          meta: { titleKey: 'nav.apiDocs', fullBleed: true },
+        },
       ],
     },
     {

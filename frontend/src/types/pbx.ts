@@ -943,3 +943,72 @@ export interface AcmeOverview {
   certificate: TlsCertificateInfo
   worker: AcmeWorkerStatus
 }
+
+export type ApiScopeRisk = 'read' | 'write' | 'sensitive'
+
+export interface ApiScopeDefinition {
+  id: string
+  group: string
+  riskLevel: ApiScopeRisk
+  labelDe: string
+  labelEn: string
+  descriptionDe: string
+  descriptionEn: string
+  endpoints: string[]
+}
+
+export interface ApiTokenPreset {
+  id: string
+  labelDe: string
+  labelEn: string
+  descriptionDe: string
+  descriptionEn: string
+  scopes: string[]
+}
+
+export interface ApiScopeCatalog {
+  scopes: ApiScopeDefinition[]
+  presets: ApiTokenPreset[]
+}
+
+export interface ApiTokenItem {
+  id: number
+  name: string
+  prefix: string
+  scopes: string[]
+  expiresAt?: string | null
+  lastUsedAt?: string | null
+  lastUsedIp?: string | null
+  createdAt: string
+  expired: boolean
+}
+
+export interface CreateApiTokenPayload {
+  name: string
+  scopes: string[]
+  expiresAt?: string | null
+  expiresInDays?: number | null
+}
+
+export interface CreateApiTokenResponse {
+  token: string
+  item: ApiTokenItem
+}
+
+export interface UpdateApiTokenPayload {
+  name?: string | null
+  scopes?: string[] | null
+  expiresAt?: string | null
+  clearExpiry?: boolean
+}
+
+export interface WhoamiResponse {
+  authType: 'session' | 'api_token'
+  username: string
+  userId: number
+  tokenId?: number | null
+  tokenName?: string | null
+  tokenPrefix?: string | null
+  scopes: string[]
+  expiresAt?: string | null
+}

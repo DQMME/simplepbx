@@ -106,6 +106,8 @@
     "conferences": "Konferenzen",
     "voicemail": "Voicemail",
     "audio": "Audio & Wartemusik",
+    "apiTokens": "API-Tokens",
+    "apiDocs": "API-Doku",
     "settings": "Einstellungen"
   },
   "topbar": {
@@ -876,6 +878,11 @@
     },
     "security": {
       "confirmPassword": "Aktuelles Passwort bestätigen",
+      "apiTokens": {
+        "title": "REST-API & Tokens",
+        "subtitle": "Erstelle zeitlich und funktional begrenzte Bearer-Tokens für Automationen, Monitoring oder CRM-Integrationen.",
+        "manageBtn": "Tokens verwalten"
+      },
       "totp": {
         "title": "Authenticator-App (TOTP)",
         "subtitle": "Schützen Sie die Anmeldung mit 6-stelligen Einmalcodes aus einer Authenticator-App.",
@@ -1105,6 +1112,145 @@
       "unconnectedPort": "Ausgang „{port}“ ist nicht verbunden (Anruf wird beendet).",
       "unguardedCycle": "Endlosschleife ohne Klingel- oder Menü-Unterbrechung erkannt.",
       "routeNameRequired": "Bitte zuerst einen Routennamen eingeben."
+    }
+  },
+  "apiTokens": {
+    "title": "API-Tokens",
+    "subtitle": "Verwalte Bearer-Tokens mit feingranularen Berechtigungen und Ablaufzeit für die SimplePBX REST-API.",
+    "openDocs": "API-Doku öffnen",
+    "newToken": "Neues Token",
+    "createTitle": "API-Token erstellen",
+    "editTitle": "API-Token bearbeiten",
+    "createBtn": "Token erstellen",
+    "createdSuccess": "API-Token erstellt.",
+    "revealTitle": "Token „{name}“ jetzt kopieren",
+    "revealHint": "Aus Sicherheitsgründen wird dieses Secret nur einmalig angezeigt. Danach wird ausschließlich der SHA-256-Hash gespeichert.",
+    "copyToken": "Token kopieren",
+    "copyCurl": "cURL kopieren",
+    "testInDocs": "In API-Doku testen",
+    "emptyTitle": "Noch keine API-Tokens",
+    "emptyDescription": "Erstelle ein Token mit genau den benötigten Rechten, um SimplePBX über Skripte, Home Assistant oder ein CRM zu steuern.",
+    "neverExpires": "Läuft nie ab",
+    "expired": "Abgelaufen",
+    "expiringSoon": "Läuft bald ab",
+    "expiresInHours": "in {count} Std.",
+    "expiresInDays": "in {count} Tag | in {count} Tagen",
+    "neverUsed": "Nie verwendet",
+    "sensitive": "Sensibel",
+    "nameRequired": "Bitte einen Namen für das Token eingeben.",
+    "scopesRequired": "Bitte mindestens eine Berechtigung auswählen.",
+    "customExpiryRequired": "Bitte ein Ablaufdatum auswählen.",
+    "expiryMustBeFuture": "Das Ablaufdatum muss in der Zukunft liegen.",
+    "revokeTitle": "Token widerrufen?",
+    "revokeMessage": "Das Token „{name}“ wird sofort ungültig. Clients mit diesem Token erhalten ab sofort HTTP 401.",
+    "revokeBtn": "Widerrufen",
+    "revokedSuccess": "API-Token widerrufen.",
+    "stats": {
+      "active": "Aktiv",
+      "expiringSoon": "Läuft ≤ 7 Tage ab",
+      "expired": "Abgelaufen",
+      "baseUrl": "API-Basis-URL"
+    },
+    "columns": {
+      "name": "Name & Präfix",
+      "scopes": "Berechtigungen",
+      "expires": "Ablauf",
+      "lastUsed": "Zuletzt genutzt"
+    },
+    "expiryPresets": {
+      "7d": "7 Tage",
+      "30d": "30 Tage",
+      "90d": "90 Tage",
+      "365d": "1 Jahr",
+      "custom": "Datum",
+      "never": "Nie"
+    },
+    "form": {
+      "nameLabel": "Bezeichnung",
+      "namePlaceholder": "z. B. Monitoring, CRM-Sync, Provisioning",
+      "nameHint": "Wird in der Übersicht angezeigt, um Tokens einfach wiederzuerkennen und zu widerrufen.",
+      "expiryLabel": "Verfallszeitpunkt",
+      "customExpiryLabel": "Ablaufdatum & Uhrzeit (lokale Zeit)",
+      "neverWarning": "Tokens ohne Ablaufdatum bleiben gültig, bis sie manuell widerrufen werden.",
+      "scopesLabel": "Berechtigungen (Scopes)",
+      "selectedCount": "{count} ausgewählt",
+      "clearAll": "Alle abwählen",
+      "selectGroup": "Alle in Gruppe",
+      "deselectGroup": "Gruppe abwählen"
+    },
+    "groups": {
+      "dashboard": "Dashboard & Live-Steuerung",
+      "extensions": "Nebenstellen",
+      "trunks": "SIP-Trunks",
+      "routing": "Routing, IVR & Dienste",
+      "cdrs": "Anrufliste (CDR)",
+      "voicemail": "Voicemail",
+      "audio": "Audio & Wartemusik",
+      "config": "Asterisk-Konfiguration",
+      "system": "System, ACME & Backups"
+    }
+  },
+  "apiDocs": {
+    "title": "API-Dokumentation",
+    "searchPlaceholder": "Endpunkt oder Scope suchen…",
+    "auth": {
+      "session": "Session",
+      "apiToken": "API-Token",
+      "verify": "Prüfen",
+      "scopesShort": "Scopes",
+      "enterToken": "Bitte ein API-Token (spbx_...) eingeben.",
+      "verifiedToast": "Token gültig: {name}"
+    },
+    "nav": {
+      "quickStart": "Schnellstart & Auth",
+      "scopes": "Berechtigungen (Scopes)"
+    },
+    "quickStart": {
+      "title": "Schnellstart & Authentifizierung",
+      "intro": "Die SimplePBX REST-API basiert auf einer live generierten OpenAPI 3.1.0 Spezifikation. Alle Anfragen verwenden JSON und feingranulare Bearer-Tokens.",
+      "baseUrl": "Basis-URL dieser Instanz",
+      "authTitle": "Bearer-Token senden",
+      "authBody": "Übergib dein API-Token im HTTP-Header Authorization: Bearer <token>. Bei Bearer-Authentifizierung wird kein X-SimplePBX-CSRF-Header benötigt. Tokens werden im Playground nur im Arbeitsspeicher gehalten und nie im Browser gespeichert.",
+      "errorsTitle": "Fehlerformat & Statuscodes",
+      "errorsBody": "Fehler liefern immer ein einheitliches JSON-Objekt mit maschinenlesbarem error.code und einer verständlichen Meldung.",
+      "meaning": "Bedeutung",
+      "status200": "Anfrage erfolgreich ausgeführt.",
+      "status400": "Validierungsfehler oder ungültiges JSON.",
+      "status401": "Fehlendes, ungültiges oder abgelaufenes Token.",
+      "status403": "Token fehlt der benötigte Scope oder Endpunkt erfordert eine Browser-Session.",
+      "status409": "Konflikt (z. B. doppelte Nummer oder Eintrag wird noch referenziert).",
+      "status429": "Rate-Limit überschritten."
+    },
+    "scopes": {
+      "title": "Berechtigungen (Scopes)",
+      "subtitle": "Klicke auf einen Endpunkt, um ihn direkt inklusive interaktivem Playground zu öffnen.",
+      "level": "Stufe",
+      "endpoints": "Endpunkte"
+    },
+    "endpoint": {
+      "public": "Öffentlich",
+      "tokenAllowed": "Mit Token erlaubt",
+      "tokenMissingScope": "Scope fehlt im Token",
+      "parameters": "Parameter",
+      "in": "Ort",
+      "type": "Typ",
+      "requestBody": "Request-Body",
+      "responses": "Antworten"
+    },
+    "playground": {
+      "title": "Ausprobieren",
+      "includeToken": "Token im Snippet",
+      "mutatingWarning": "Dieser Request ändert Daten oder löst Aktionen auf der Live-Anlage aus.",
+      "pathParams": "Pfad-Parameter",
+      "queryParams": "Query-Parameter",
+      "requestBody": "JSON-Body",
+      "formatJson": "Formatieren",
+      "invalidJson": "Der Request-Body ist kein gültiges JSON.",
+      "missingPathParam": "Bitte alle Pfad-Parameter ausfüllen.",
+      "missingToken": "Bitte oben ein API-Token eingeben oder auf Session wechseln.",
+      "missingFile": "Bitte zuerst eine Datei auswählen.",
+      "send": "Anfrage senden",
+      "sending": "Sende…"
     }
   }
 }

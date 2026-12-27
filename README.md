@@ -84,6 +84,7 @@ In **Step 2** (or later under **Settings → Network & NAT**), enter your server
 |---|---|
 | [Deployment](docs/deployment.md) | GHCR images, reverse proxy & Dokploy/Traefik, host network mode, native Asterisk export |
 | [Configuration](docs/configuration.md) | Environment variables, ports, NAT/external IP, provider presets, feature codes |
+| [API & Tokens](docs/api.md) | Scoped Bearer tokens, expiration, OpenAPI 3.1 spec, and interactive docs |
 | [Architecture](docs/architecture.md) | System diagram, tech stack, repository layout, config compiler, AMI & WebRTC proxy |
 | [Development & Testing](docs/development.md) | Local backend/frontend builds, unit tests, and 14-scenario live SIP sandbox |
 | [Security](docs/security.md) | Container hardening, Asterisk modules, auth/CSRF/CSP, media & backup protections |

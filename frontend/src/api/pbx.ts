@@ -4,6 +4,8 @@ import type {
   AcmeOverview,
   AcmeProvider,
   AcmeTriggerPayload,
+  ApiScopeCatalog,
+  ApiTokenItem,
   AudioFile,
   AuthStatus,
   AuthUserResponse,
@@ -16,6 +18,8 @@ import type {
   ConfigApplyResult,
   ConfigPreview,
   ConfigStatus,
+  CreateApiTokenPayload,
+  CreateApiTokenResponse,
   DashboardSummary,
   DetectedNetwork,
   Extension,
@@ -61,10 +65,12 @@ import type {
   TrunkTestResponse,
   TwoFactorStatus,
   UpdateAcmeConfigPayload,
+  UpdateApiTokenPayload,
   VoicemailMessage,
   WebAuthnAssertionCredential,
   WebAuthnRegistrationCredential,
   WebRtcConfig,
+  WhoamiResponse,
 } from '@/types/pbx'
 
 export const pbxApi = {
@@ -288,4 +294,15 @@ export const pbxApi = {
     formData.append('file', file)
     return apiClient.upload<OkResponse>('/api/system/restore', formData)
   },
+
+  // API Tokens & OpenAPI Docs
+  whoami: () => apiClient.get<WhoamiResponse>('/api/whoami'),
+  getOpenApiSpec: () => apiClient.get<Record<string, unknown>>('/api/openapi.json'),
+  downloadOpenApiSpec: () => apiClient.downloadBlob('/api/openapi.json', 'simplepbx-openapi.json'),
+  getApiScopeCatalog: () => apiClient.get<ApiScopeCatalog>('/api/tokens/scopes'),
+  listApiTokens: () => apiClient.get<ApiTokenItem[]>('/api/tokens'),
+  createApiToken: (payload: CreateApiTokenPayload) => apiClient.post<CreateApiTokenResponse>('/api/tokens', payload),
+  updateApiToken: (id: number, payload: UpdateApiTokenPayload) =>
+    apiClient.patch<ApiTokenItem>(`/api/tokens/${id}`, payload),
+  deleteApiToken: (id: number) => apiClient.delete<OkResponse>(`/api/tokens/${id}`),
 }

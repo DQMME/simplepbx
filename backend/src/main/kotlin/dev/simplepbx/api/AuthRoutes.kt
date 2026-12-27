@@ -41,6 +41,7 @@ import dev.simplepbx.domain.WebAuthnPubKeyCredParamDto
 import dev.simplepbx.domain.WebAuthnRequestOptionsDto
 import dev.simplepbx.domain.WebAuthnRpDto
 import dev.simplepbx.domain.WebAuthnUserDto
+import dev.simplepbx.security.ApiTokenService
 import dev.simplepbx.security.AsteriskSanitizer
 import dev.simplepbx.security.AuthService
 import dev.simplepbx.security.StoredPasskeyMaterial
@@ -50,7 +51,7 @@ import dev.simplepbx.security.clearSessionCookie
 import dev.simplepbx.security.requireAuth
 import dev.simplepbx.security.resolveAuth
 import dev.simplepbx.security.setSessionCookie
-import dev.simplepbx.security.withAuth
+import dev.simplepbx.security.withSessionAuth
 import dev.simplepbx.services.PublicIpDetector
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.plugins.origin
@@ -103,6 +104,7 @@ fun Route.registerAuthRoutes(
     config: AppConfig,
     db: DatabaseFactory,
     authService: AuthService,
+    apiTokenService: ApiTokenService,
     totpService: TotpService,
     webAuthnService: WebAuthnService,
     ami: AmiGateway,
@@ -502,7 +504,7 @@ fun Route.registerAuthRoutes(
             }
         }
 
-        withAuth(authService, db) {
+        withSessionAuth(authService, db, apiTokenService) {
             post("/logout") {
                 val principal = call.requireAuth(authService, db)
                 // SEC-03: Increment token_version to revoke existing JWT server-side

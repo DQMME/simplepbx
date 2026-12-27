@@ -237,7 +237,7 @@ class BackupService(
                         tables.add(rs.getString(1))
                     }
                 }
-                val optionalNewTables = setOf("admin_passkeys", "admin_recovery_codes", "acme_settings")
+                val optionalNewTables = setOf("admin_passkeys", "admin_recovery_codes", "acme_settings", "api_tokens")
                 val required = AllTables.map { it.tableName }.filter { it !in optionalNewTables }
                 val missing = required.filter { it !in tables }
                 if (missing.isNotEmpty()) {

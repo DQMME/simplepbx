@@ -1,5 +1,6 @@
 package dev.simplepbx
 
+import dev.simplepbx.api.registerApiTokenRoutes
 import dev.simplepbx.api.registerAuthRoutes
 import dev.simplepbx.api.registerOperationsRoutes
 import dev.simplepbx.api.registerTelephonyRoutes
@@ -14,6 +15,7 @@ import dev.simplepbx.db.DatabaseFactory
 import dev.simplepbx.domain.ApiErrorBody
 import dev.simplepbx.domain.ApiErrorResponse
 import dev.simplepbx.domain.ApiException
+import dev.simplepbx.security.ApiTokenService
 import dev.simplepbx.security.AuthService
 import dev.simplepbx.security.TotpService
 import dev.simplepbx.security.WebAuthnService
@@ -96,6 +98,11 @@ fun Application.configureSimplePbx(
 
     val db = DatabaseFactory(config.dbFile).also { it.init() }
     val authService = AuthService(config.jwtSecret)
+    val apiTokenService = ApiTokenService(
+        db = db,
+        json = json,
+        maxFailedAttemptsPerMinute = maxOf(config.rateLimitMax * 3, 30),
+    )
     val totpService = TotpService(config.jwtSecret)
     val webAuthnService = WebAuthnService()
     val ownedAmi = if (amiOverride == null) {
@@ -248,9 +255,11 @@ fun Application.configureSimplePbx(
     installCsrfProtection(config)
 
     routing {
-        registerAuthRoutes(config, db, authService, totpService, webAuthnService, ami, publicIpDetector)
+        registerAuthRoutes(config, db, authService, apiTokenService, totpService, webAuthnService, ami, publicIpDetector)
+        registerApiTokenRoutes(authService, db, apiTokenService, json)
         registerTelephonyRoutes(
             authService = authService,
+            apiTokenService = apiTokenService,
             db = db,
             dashboard = dashboardService,
             extensions = extensionService,
@@ -269,6 +278,7 @@ fun Application.configureSimplePbx(
         registerOperationsRoutes(
             config = config,
             authService = authService,
+            apiTokenService = apiTokenService,
             db = db,
             json = json,
             voicemail = voicemailService,

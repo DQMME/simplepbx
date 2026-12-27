@@ -1187,6 +1187,25 @@ onMounted(() => {
           </button>
         </div>
       </form>
+
+      <!-- API Tokens quick link -->
+      <div class="pbx-card flex flex-wrap items-center justify-between gap-4 p-5">
+        <div class="flex items-start gap-2.5">
+          <KeyRound class="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+          <div>
+            <h2 class="text-sm font-semibold text-ink">{{ t('settings.security.apiTokens.title') }}</h2>
+            <p class="mt-0.5 text-xs text-ink-muted">{{ t('settings.security.apiTokens.subtitle') }}</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <router-link to="/api-docs" class="pbx-btn pbx-btn-secondary h-8 text-xs">
+            {{ t('apiTokens.openDocs') }}
+          </router-link>
+          <router-link to="/api-tokens" class="pbx-btn pbx-btn-primary h-8 text-xs">
+            {{ t('settings.security.apiTokens.manageBtn') }}
+          </router-link>
+        </div>
+      </div>
     </section>
   </div>
 </template>

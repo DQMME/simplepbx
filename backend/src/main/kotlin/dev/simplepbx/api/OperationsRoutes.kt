@@ -8,16 +8,18 @@ import dev.simplepbx.db.DatabaseFactory
 import dev.simplepbx.domain.AcmeProviderCatalog
 import dev.simplepbx.domain.AcmeTriggerRequest
 import dev.simplepbx.domain.ApiException
+import dev.simplepbx.domain.ApiScope
 import dev.simplepbx.domain.HangupChannelRequest
 import dev.simplepbx.domain.MohClassRequest
 import dev.simplepbx.domain.OkResponse
 import dev.simplepbx.domain.UpdateAcmeConfigRequest
 import dev.simplepbx.domain.UpdateSystemSettingsRequest
 import dev.simplepbx.domain.VoicemailMoveRequest
+import dev.simplepbx.security.ApiTokenService
 import dev.simplepbx.security.AuthService
 import dev.simplepbx.security.createRequireAuthPlugin
 import dev.simplepbx.security.resolveAuth
-import dev.simplepbx.security.withAuth
+import dev.simplepbx.security.withScope
 import dev.simplepbx.services.AcmeService
 import dev.simplepbx.services.AudioService
 import dev.simplepbx.services.AudioStreamSource
@@ -71,6 +73,7 @@ import java.util.concurrent.atomic.AtomicInteger
 fun Route.registerOperationsRoutes(
     config: AppConfig,
     authService: AuthService,
+    apiTokenService: ApiTokenService,
     db: DatabaseFactory,
     json: Json,
     voicemail: VoicemailService,
@@ -89,8 +92,8 @@ fun Route.registerOperationsRoutes(
     val activeEventWsCount = AtomicInteger(0)
 
     route("/api") {
-        withAuth(authService, db) {
-            route("/voicemail") {
+        route("/voicemail") {
+            withScope(authService, db, apiTokenService, ApiScope.VOICEMAIL_READ) {
                 get {
                     val mailbox = call.request.queryParameters["mailbox"]
                     val folder = call.request.queryParameters["folder"]
@@ -105,6 +108,8 @@ fun Route.registerOperationsRoutes(
                     call.response.header(HttpHeaders.ContentType, "audio/wav")
                     call.respondFile(file)
                 }
+            }
+            withScope(authService, db, apiTokenService, ApiScope.VOICEMAIL_WRITE) {
                 post("/{mailbox}/{folder}/{msgId}/move") {
                     val req = call.receive<VoicemailMoveRequest>()
                     val moved = voicemail.move(
@@ -124,11 +129,43 @@ fun Route.registerOperationsRoutes(
                     call.respond(OkResponse())
                 }
             }
+        }
 
-            route("/audio") {
+        route("/audio") {
+            withScope(authService, db, apiTokenService, ApiScope.AUDIO_READ) {
                 get {
                     call.respond(audio.list(call.request.queryParameters["category"]))
                 }
+                get("/{id}/stream") {
+                    when (val source = audio.resolveStreamSource(call.intParam("id"))) {
+                        is AudioStreamSource.SlnAsWav -> {
+                            val safeFilename = source.downloadName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                            val pcmSize = Files.size(source.pcmFile)
+                            val header = AudioService.buildPcmWavHeader(pcmSize, source.sampleRate)
+                            call.response.header(
+                                HttpHeaders.ContentDisposition,
+                                ContentDisposition.Inline.withParameter(ContentDisposition.Parameters.FileName, safeFilename).toString(),
+                            )
+                            call.respondOutputStream(ContentType.parse("audio/wav")) {
+                                write(header)
+                                Files.newInputStream(source.pcmFile).use { input ->
+                                    input.copyTo(this)
+                                }
+                            }
+                        }
+                        is AudioStreamSource.WavFile -> {
+                            val safeFilename = source.downloadName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                            call.response.header(HttpHeaders.ContentType, "audio/wav")
+                            call.response.header(
+                                HttpHeaders.ContentDisposition,
+                                ContentDisposition.Inline.withParameter(ContentDisposition.Parameters.FileName, safeFilename).toString(),
+                            )
+                            call.respondFile(source.file)
+                        }
+                    }
+                }
+            }
+            withScope(authService, db, apiTokenService, ApiScope.AUDIO_WRITE) {
                 rateLimit(RateLimitName("upload")) {
                     post {
                         val multipart = call.receiveMultipart(formFieldLimit = 30L * 1024L * 1024L)
@@ -163,42 +200,18 @@ fun Route.registerOperationsRoutes(
                         call.respond(HttpStatusCode.Created, created)
                     }
                 }
-                get("/{id}/stream") {
-                    when (val source = audio.resolveStreamSource(call.intParam("id"))) {
-                        is AudioStreamSource.SlnAsWav -> {
-                            val safeFilename = source.downloadName.replace(Regex("[^A-Za-z0-9._-]"), "_")
-                            val pcmSize = Files.size(source.pcmFile)
-                            val header = AudioService.buildPcmWavHeader(pcmSize, source.sampleRate)
-                            call.response.header(
-                                HttpHeaders.ContentDisposition,
-                                ContentDisposition.Inline.withParameter(ContentDisposition.Parameters.FileName, safeFilename).toString(),
-                            )
-                            call.respondOutputStream(ContentType.parse("audio/wav")) {
-                                write(header)
-                                Files.newInputStream(source.pcmFile).use { input ->
-                                    input.copyTo(this)
-                                }
-                            }
-                        }
-                        is AudioStreamSource.WavFile -> {
-                            val safeFilename = source.downloadName.replace(Regex("[^A-Za-z0-9._-]"), "_")
-                            call.response.header(HttpHeaders.ContentType, "audio/wav")
-                            call.response.header(
-                                HttpHeaders.ContentDisposition,
-                                ContentDisposition.Inline.withParameter(ContentDisposition.Parameters.FileName, safeFilename).toString(),
-                            )
-                            call.respondFile(source.file)
-                        }
-                    }
-                }
                 delete("/{id}") {
                     audio.delete(call.intParam("id"))
                     call.respond(OkResponse())
                 }
             }
+        }
 
-            route("/moh-classes") {
+        route("/moh-classes") {
+            withScope(authService, db, apiTokenService, ApiScope.AUDIO_READ) {
                 get { call.respond(mohClasses.list()) }
+            }
+            withScope(authService, db, apiTokenService, ApiScope.AUDIO_WRITE) {
                 post {
                     val req = call.receive<MohClassRequest>()
                     call.respond(HttpStatusCode.Created, mohClasses.create(req))
@@ -208,8 +221,10 @@ fun Route.registerOperationsRoutes(
                     call.respond(OkResponse())
                 }
             }
+        }
 
-            route("/cdrs") {
+        route("/cdrs") {
+            withScope(authService, db, apiTokenService, ApiScope.CDRS_READ) {
                 get {
                     val filter = CdrFilter(
                         direction = call.request.queryParameters["direction"],
@@ -238,22 +253,27 @@ fun Route.registerOperationsRoutes(
                     call.respondText(csv, ContentType.Text.CSV)
                 }
             }
+        }
 
-            route("/live") {
+        route("/live") {
+            withScope(authService, db, apiTokenService, ApiScope.DASHBOARD_READ) {
                 get("/state") {
                     call.respond(liveState.refreshSnapshot(queryAmi = true))
                 }
+            }
+            withScope(authService, db, apiTokenService, ApiScope.LIVE_CONTROL) {
                 post("/channels/hangup") {
                     val req = call.receive<HangupChannelRequest>()
                     liveState.hangupChannel(req.channel)
                     call.respond(OkResponse())
                 }
             }
+        }
 
-            route("/config") {
+        route("/config") {
+            withScope(authService, db, apiTokenService, ApiScope.CONFIG_READ) {
                 get("/status") { call.respond(configApply.getStatus()) }
                 get("/preview") { call.respond(configApply.previewConfig()) }
-                post("/apply") { call.respond(configApply.applyConfig()) }
                 get("/export") {
                     val archive = configApply.exportTarGz()
                     call.response.header(
@@ -263,19 +283,30 @@ fun Route.registerOperationsRoutes(
                     call.respondBytes(archive, ContentType.parse("application/gzip"))
                 }
             }
+            withScope(authService, db, apiTokenService, ApiScope.CONFIG_APPLY) {
+                post("/apply") { call.respond(configApply.applyConfig()) }
+            }
+        }
 
-            route("/settings") {
+        route("/settings") {
+            withScope(authService, db, apiTokenService, ApiScope.SYSTEM_READ) {
                 get { call.respond(settings.get()) }
                 get("/detect-ip") { call.respond(publicIpDetector.detect()) }
+            }
+            withScope(authService, db, apiTokenService, ApiScope.SYSTEM_WRITE) {
                 put {
                     val req = call.receive<UpdateSystemSettingsRequest>()
                     call.respond(settings.update(req))
                 }
             }
+        }
 
-            route("/acme") {
+        route("/acme") {
+            withScope(authService, db, apiTokenService, ApiScope.SYSTEM_READ) {
                 get("/providers") { call.respond(AcmeProviderCatalog.all) }
                 get("/status") { call.respond(acme.getOverview()) }
+            }
+            withScope(authService, db, apiTokenService, ApiScope.SYSTEM_WRITE) {
                 put("/config") {
                     val req = call.receive<UpdateAcmeConfigRequest>()
                     call.respond(acme.updateConfig(req))
@@ -288,9 +319,13 @@ fun Route.registerOperationsRoutes(
                 }
                 post("/reload") { call.respond(acme.reloadAsteriskTls()) }
             }
+        }
 
-            route("/system") {
+        route("/system") {
+            withScope(authService, db, apiTokenService, ApiScope.SYSTEM_READ) {
                 get("/diagnostics") { call.respond(system.getDiagnostics()) }
+            }
+            withScope(authService, db, apiTokenService, ApiScope.SYSTEM_WRITE) {
                 post("/backup") {
                     val archivePath = backup.createBackupToFile()
                     call.response.header(

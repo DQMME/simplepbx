@@ -43,6 +43,20 @@ object AdminRecoveryCodesTable : Table("admin_recovery_codes") {
     override val primaryKey = PrimaryKey(id)
 }
 
+object ApiTokensTable : Table("api_tokens") {
+    val id = integer("id").autoIncrement()
+    val userId = integer("user_id").references(AdminUsersTable.id, onDelete = ReferenceOption.CASCADE)
+    val name = varchar("name", 120)
+    val tokenPrefix = varchar("token_prefix", 24)
+    val tokenHash = varchar("token_hash", 64).uniqueIndex()
+    val scopesJson = text("scopes_json")
+    val expiresAt = text("expires_at").nullable()
+    val lastUsedAt = text("last_used_at").nullable()
+    val lastUsedIp = varchar("last_used_ip", 64).nullable()
+    val createdAt = text("created_at")
+    override val primaryKey = PrimaryKey(id)
+}
+
 object SystemSettingsTable : Table("system_settings") {
     val id = integer("id")
     val sipUdpPort = integer("sip_udp_port").default(5060)
@@ -313,6 +327,7 @@ val AllTables = arrayOf(
     AdminUsersTable,
     AdminPasskeysTable,
     AdminRecoveryCodesTable,
+    ApiTokensTable,
     SystemSettingsTable,
     AcmeSettingsTable,
     SipTrunksTable,

@@ -15,6 +15,8 @@ import {
   Headphones,
   Voicemail,
   Music,
+  KeyRound,
+  BookOpen,
   Settings,
   X,
 } from 'lucide-vue-next'
@@ -75,6 +77,8 @@ const groups: NavGroup[] = [
   {
     labelKey: 'nav.groups.system',
     items: [
+      { to: '/api-tokens', name: 'api-tokens', labelKey: 'nav.apiTokens', icon: KeyRound },
+      { to: '/api-docs', name: 'api-docs', labelKey: 'nav.apiDocs', icon: BookOpen },
       { to: '/settings', name: 'settings', labelKey: 'nav.settings', icon: Settings },
     ],
   },

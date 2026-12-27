@@ -4,7 +4,9 @@ import dev.simplepbx.config.AppConfig
 import dev.simplepbx.db.AdminUsersTable
 import dev.simplepbx.db.DatabaseFactory
 import dev.simplepbx.domain.ApiException
+import dev.simplepbx.domain.ApiScope
 import io.ktor.http.Cookie
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.Url
@@ -23,6 +25,8 @@ import io.ktor.server.routing.RouteSelector
 import io.ktor.server.routing.RouteSelectorEvaluation
 import io.ktor.server.routing.RoutingResolveContext
 import io.ktor.util.AttributeKey
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.selectAll
 
@@ -30,8 +34,29 @@ val AuthPrincipalKey = AttributeKey<AuthPrincipal>("SimplePbxAuthPrincipal")
 const val CSRF_HEADER_NAME = "X-SimplePBX-CSRF"
 const val CSRF_HEADER_VALUE = "1"
 
-suspend fun ApplicationCall.resolveAuth(authService: AuthService, db: DatabaseFactory): AuthPrincipal? {
+suspend fun ApplicationCall.resolveAuth(
+    authService: AuthService,
+    db: DatabaseFactory,
+    apiTokenService: ApiTokenService? = null,
+): AuthPrincipal? {
     attributes.getOrNull(AuthPrincipalKey)?.let { return it }
+
+    val authHeader = request.headers[HttpHeaders.Authorization]?.trim()
+    if (!authHeader.isNullOrEmpty()) {
+        // NEVER fall back to session cookies when an Authorization header is present.
+        if (apiTokenService == null) return null
+        if (!authHeader.startsWith("Bearer ", ignoreCase = true)) {
+            throw ApiException.Unauthorized("Authorization header must use Bearer token scheme", "INVALID_API_TOKEN")
+        }
+        val rawToken = authHeader.substring(7).trim()
+        if (rawToken.isEmpty()) {
+            throw ApiException.Unauthorized("Bearer token must not be empty", "INVALID_API_TOKEN")
+        }
+        val tokenPrincipal = apiTokenService.authenticate(rawToken, request.origin.remoteHost)
+        attributes.put(AuthPrincipalKey, tokenPrincipal)
+        return tokenPrincipal
+    }
+
     val token = request.cookies[AuthService.COOKIE_NAME] ?: return null
     val jwtPrincipal = authService.verifyToken(token) ?: return null
     val currentTv = db.dbQuery {
@@ -45,8 +70,12 @@ suspend fun ApplicationCall.resolveAuth(authService: AuthService, db: DatabaseFa
     return jwtPrincipal
 }
 
-suspend fun ApplicationCall.requireAuth(authService: AuthService, db: DatabaseFactory): AuthPrincipal =
-    resolveAuth(authService, db) ?: throw ApiException.Unauthorized()
+suspend fun ApplicationCall.requireAuth(
+    authService: AuthService,
+    db: DatabaseFactory,
+    apiTokenService: ApiTokenService? = null,
+): AuthPrincipal =
+    resolveAuth(authService, db, apiTokenService) ?: throw ApiException.Unauthorized()
 
 fun ApplicationCall.setSessionCookie(token: String, config: AppConfig) {
     val secure = config.cookieSecure || request.origin.scheme.equals("https", ignoreCase = true)
@@ -137,6 +166,10 @@ fun Application.installCsrfProtection(config: AppConfig) {
     intercept(ApplicationCallPipeline.Plugins) {
         val path = call.request.path()
         if (path.startsWith("/api/") && call.request.httpMethod in mutatingMethods) {
+            val authHeader = call.request.headers[HttpHeaders.Authorization]?.trim()
+            if (authHeader != null && authHeader.startsWith("Bearer ", ignoreCase = true)) {
+                return@intercept
+            }
             val csrfHeader = call.request.headers[CSRF_HEADER_NAME]
             if (csrfHeader != CSRF_HEADER_VALUE) {
                 throw ApiException.Forbidden("Missing or invalid $CSRF_HEADER_NAME header", "CSRF_MISSING")
@@ -167,9 +200,93 @@ fun createRequireAuthPlugin(
     }
 }
 
+fun createRequireSessionAuthPlugin(
+    authService: AuthService,
+    db: DatabaseFactory,
+    apiTokenService: ApiTokenService,
+) = createRouteScopedPlugin("SimplePbxSessionAuth") {
+    onCall { call ->
+        val principal = call.resolveAuth(authService, db, apiTokenService)
+            ?: throw ApiException.Unauthorized()
+        if (!principal.isSession) {
+            throw ApiException.Forbidden(
+                "This endpoint requires a browser session and cannot be accessed with an API token",
+                "SESSION_REQUIRED",
+            )
+        }
+    }
+}
+
+fun createRequireAnyAuthPlugin(
+    authService: AuthService,
+    db: DatabaseFactory,
+    apiTokenService: ApiTokenService,
+) = createRouteScopedPlugin("SimplePbxAnyAuth") {
+    onCall { call ->
+        call.resolveAuth(authService, db, apiTokenService)
+            ?: throw ApiException.Unauthorized()
+    }
+}
+
+fun createRequireScopePlugin(
+    authService: AuthService,
+    db: DatabaseFactory,
+    apiTokenService: ApiTokenService,
+    scope: ApiScope,
+) = createRouteScopedPlugin("SimplePbxScope-${scope.id}") {
+    onCall { call ->
+        val principal = call.resolveAuth(authService, db, apiTokenService)
+            ?: throw ApiException.Unauthorized()
+        if (!principal.hasScope(scope)) {
+            throw ApiException.Forbidden(
+                "API token is missing required scope '${scope.id}'",
+                "INSUFFICIENT_SCOPE",
+                details = buildJsonObject { put("requiredScope", scope.id) },
+            )
+        }
+    }
+}
+
 fun Route.withAuth(authService: AuthService, db: DatabaseFactory, build: Route.() -> Unit): Route {
     val child = createChild(AuthRouteSelector())
     child.install(createRequireAuthPlugin(authService, db))
+    child.build()
+    return child
+}
+
+fun Route.withSessionAuth(
+    authService: AuthService,
+    db: DatabaseFactory,
+    apiTokenService: ApiTokenService,
+    build: Route.() -> Unit,
+): Route {
+    val child = createChild(AuthRouteSelector())
+    child.install(createRequireSessionAuthPlugin(authService, db, apiTokenService))
+    child.build()
+    return child
+}
+
+fun Route.withAnyAuth(
+    authService: AuthService,
+    db: DatabaseFactory,
+    apiTokenService: ApiTokenService,
+    build: Route.() -> Unit,
+): Route {
+    val child = createChild(AuthRouteSelector())
+    child.install(createRequireAnyAuthPlugin(authService, db, apiTokenService))
+    child.build()
+    return child
+}
+
+fun Route.withScope(
+    authService: AuthService,
+    db: DatabaseFactory,
+    apiTokenService: ApiTokenService,
+    scope: ApiScope,
+    build: Route.() -> Unit,
+): Route {
+    val child = createChild(AuthRouteSelector())
+    child.install(createRequireScopePlugin(authService, db, apiTokenService, scope))
     child.build()
     return child
 }
