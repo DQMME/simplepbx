@@ -9,9 +9,22 @@ RUN npm run build
 FROM eclipse-temurin:21-jdk AS backend-builder
 
 WORKDIR /build/backend
-COPY backend/ ./
+COPY backend/gradle ./gradle
+COPY backend/gradlew backend/build.gradle.kts backend/settings.gradle.kts backend/gradle.properties ./
+RUN chmod +x ./gradlew \
+    && mkdir -p src/main/kotlin \
+    && printf 'package dev.simplepbx\nimport kotlinx.serialization.Serializable\n@Serializable\ninternal data class Warmup(val ok: Boolean = true)\n' > src/main/kotlin/Warmup.kt \
+    && for attempt in 1 2 3; do \
+         ./gradlew --no-daemon --max-workers=2 buildFatJar && break; \
+         if [ "$attempt" -eq 3 ]; then exit 1; fi; \
+         echo "Gradle dependency warm-up attempt $attempt failed; retrying in $((attempt * 15))s..."; \
+         sleep $((attempt * 15)); \
+       done \
+    && rm -rf src build .gradle .kotlin
+
+COPY backend/src ./src
 COPY --from=frontend-builder /build/frontend/dist ./src/main/resources/static
-RUN chmod +x ./gradlew && ./gradlew --no-daemon buildFatJar
+RUN ./gradlew --no-daemon --offline buildFatJar
 
 FROM eclipse-temurin:21-jre-alpine AS runtime
 
