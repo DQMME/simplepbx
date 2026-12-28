@@ -202,6 +202,8 @@ export interface Extension {
   endpointType: EndpointMode
   codecs: string
   mediaEncryption?: 'none' | 'sdes' | string
+  maxContacts?: number
+  mobilePushMode?: boolean
   ringTimeout: number
   voicemailEnabled: boolean
   voicemailPin?: string
@@ -230,6 +232,8 @@ export interface ExtensionInput {
   endpointType: EndpointMode
   codecs: string
   mediaEncryption?: 'none' | 'sdes' | string
+  maxContacts?: number
+  mobilePushMode?: boolean
   ringTimeout: number
   voicemailEnabled: boolean
   voicemailPin?: string

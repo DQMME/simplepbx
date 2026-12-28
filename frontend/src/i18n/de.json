@@ -322,6 +322,9 @@
       "callerIdNumberPlaceholder": "z. B. 49613212345",
       "callerIdNumberHint": "Leer = Nebenstellennummer. Externe Nummer ohne Leerzeichen/Bindestriche und ohne 0 nach 49 (sipgate/1&1: 49613212345, Telekom: +49613212345).",
       "maxContacts": "Max. gleichzeitige Endgeräte",
+      "maxContactsHint": "Standard: 5. Mehrere gleichzeitige Registrierungen (z. B. Tischtelefon, Handy und Push-Proxy) klingeln parallel.",
+      "mobilePushMode": "Mobile- / Push-Optimierung (iOS & Android)",
+      "mobilePushModeHint": "Für Push-Apps wie Acrobits Groundwire oder Zoiper: deaktiviert OPTIONS-Pings (qualify_frequency=0) und verlängert die Registrierungsdauer, damit schlafende Smartphones nicht als unerreichbar markiert werden.",
       "enabled": "Nebenstelle aktiviert",
       "blfEnabled": "BLF- / Präsenzhinweise aktivieren",
       "callGroup": "Rufgruppe (Call Group)",
@@ -348,7 +351,8 @@
       "vm": "VM",
       "dnd": "DND",
       "fwd": "RUL",
-      "blf": "BLF"
+      "blf": "BLF",
+      "push": "PUSH"
     },
     "credentials": {
       "loadBtn": "Zugangsdaten laden",

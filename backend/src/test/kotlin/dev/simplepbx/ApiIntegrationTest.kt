@@ -228,6 +228,47 @@ class ApiIntegrationTest {
         assertTrue(ext1.hasPassword)
         assertEquals("", ext1.voicemailPin)
         assertTrue(ext1.hasVoicemailPin)
+        assertEquals(5, ext1.maxContacts)
+        assertFalse(ext1.mobilePushMode)
+
+        // Verify mobilePushMode & maxContacts persistence and validation
+        val extPush = client.post("/api/extensions") {
+            header("X-SimplePBX-CSRF", "1")
+            contentType(ContentType.Application.Json)
+            setBody(ExtensionRequest(number = "199", name = "Push Mobile", endpointType = "BOTH", maxContacts = 7, mobilePushMode = true))
+        }.body<ExtensionDto>()
+        assertEquals(7, extPush.maxContacts)
+        assertTrue(extPush.mobilePushMode)
+        val extPushFetched = client.get("/api/extensions/${extPush.id}").body<ExtensionDto>()
+        assertEquals(7, extPushFetched.maxContacts)
+        assertTrue(extPushFetched.mobilePushMode)
+        val extPushUpdated = client.put("/api/extensions/${extPush.id}") {
+            header("X-SimplePBX-CSRF", "1")
+            contentType(ContentType.Application.Json)
+            setBody(ExtensionRequest(number = "199", name = "Push Mobile", endpointType = "BOTH", maxContacts = 3, mobilePushMode = false))
+        }.body<ExtensionDto>()
+        assertEquals(3, extPushUpdated.maxContacts)
+        assertFalse(extPushUpdated.mobilePushMode)
+        assertEquals(
+            HttpStatusCode.BadRequest,
+            client.post("/api/extensions") {
+                header("X-SimplePBX-CSRF", "1")
+                contentType(ContentType.Application.Json)
+                setBody(ExtensionRequest(number = "198", name = "Invalid Min", maxContacts = 0))
+            }.status,
+        )
+        assertEquals(
+            HttpStatusCode.BadRequest,
+            client.post("/api/extensions") {
+                header("X-SimplePBX-CSRF", "1")
+                contentType(ContentType.Application.Json)
+                setBody(ExtensionRequest(number = "198", name = "Invalid Max", maxContacts = 11))
+            }.status,
+        )
+        assertEquals(
+            HttpStatusCode.OK,
+            client.delete("/api/extensions/${extPush.id}") { header("X-SimplePBX-CSRF", "1") }.status,
+        )
 
         // Explicit /credentials endpoint reveals secrets on demand
         val creds = client.get("/api/extensions/${ext1.id}/credentials").body<ExtensionCredentialsDto>()
@@ -734,6 +775,8 @@ class ApiIntegrationTest {
                     while (rs.next()) extCols.add(rs.getString("name").lowercase())
                 }
                 assertTrue("media_encryption" in extCols)
+                assertTrue("max_contacts" in extCols)
+                assertTrue("mobile_push_mode" in extCols)
             }
         }
 

@@ -54,6 +54,8 @@ const form = reactive<{
   endpointType: EndpointMode
   codecs: string
   mediaEncryption: 'none' | 'sdes'
+  maxContacts: number
+  mobilePushMode: boolean
   ringTimeout: number
   voicemailEnabled: boolean
   voicemailPin: string
@@ -76,6 +78,8 @@ const form = reactive<{
   endpointType: 'BOTH',
   codecs: 'opus,g722,alaw,ulaw',
   mediaEncryption: 'none',
+  maxContacts: 5,
+  mobilePushMode: false,
   ringTimeout: 30,
   voicemailEnabled: true,
   voicemailPin: '',
@@ -136,6 +140,8 @@ function openCreate(): void {
   form.endpointType = 'BOTH'
   form.codecs = 'opus,g722,alaw,ulaw'
   form.mediaEncryption = 'none'
+  form.maxContacts = 5
+  form.mobilePushMode = false
   form.ringTimeout = 30
   form.voicemailEnabled = true
   form.voicemailPin = generateNumericPin(6)
@@ -170,6 +176,8 @@ function openEdit(ext: Extension): void {
   form.endpointType = ext.endpointType
   form.codecs = ext.codecs || 'opus,g722,alaw,ulaw'
   form.mediaEncryption = ext.mediaEncryption === 'sdes' ? 'sdes' : 'none'
+  form.maxContacts = ext.maxContacts ?? 5
+  form.mobilePushMode = Boolean(ext.mobilePushMode)
   form.ringTimeout = ext.ringTimeout
   form.voicemailEnabled = ext.voicemailEnabled
   form.voicemailPin = ''
@@ -262,6 +270,8 @@ async function saveExtension(): Promise<void> {
     endpointType: form.endpointType,
     codecs: form.codecs.trim() || 'opus,g722,alaw,ulaw',
     mediaEncryption: form.mediaEncryption,
+    maxContacts: form.maxContacts,
+    mobilePushMode: form.mobilePushMode,
     ringTimeout: form.ringTimeout,
     voicemailEnabled: form.voicemailEnabled,
     voicemailPin: form.voicemailPin.trim(),
@@ -391,6 +401,7 @@ onMounted(() => {
               <td>
                 <div class="flex flex-wrap items-center gap-1">
                   <StatusBadge v-if="ext.mediaEncryption === 'sdes'" label="SRTP" tone="emerald" mono />
+                  <StatusBadge v-if="ext.mobilePushMode" :label="t('extensions.features.push')" tone="emerald" mono />
                   <StatusBadge v-if="ext.voicemailEnabled" :label="t('extensions.features.vm')" tone="zinc" mono />
                   <StatusBadge v-if="ext.dndEnabled" :label="t('extensions.features.dnd')" tone="amber" mono />
                   <StatusBadge
@@ -476,14 +487,32 @@ onMounted(() => {
             </div>
           </div>
 
-          <div v-if="form.endpointType === 'SIP' || form.endpointType === 'BOTH'">
-            <label class="pbx-label">{{ t('trunks.fields.mediaEncryption') }}</label>
-            <select v-model="form.mediaEncryption" class="pbx-input">
-              <option value="none">{{ t('trunks.fields.mediaEncryptionNone') }}</option>
-              <option value="sdes">{{ t('extensions.fields.mediaEncryptionSdes') }}</option>
-            </select>
-            <p class="pbx-hint">{{ t('extensions.fields.mediaEncryptionHint') }}</p>
+          <div class="grid grid-cols-1 gap-4" :class="form.endpointType === 'SIP' || form.endpointType === 'BOTH' ? 'sm:grid-cols-2' : ''">
+            <div v-if="form.endpointType === 'SIP' || form.endpointType === 'BOTH'">
+              <label class="pbx-label">{{ t('trunks.fields.mediaEncryption') }}</label>
+              <select v-model="form.mediaEncryption" class="pbx-input">
+                <option value="none">{{ t('trunks.fields.mediaEncryptionNone') }}</option>
+                <option value="sdes">{{ t('extensions.fields.mediaEncryptionSdes') }}</option>
+              </select>
+              <p class="pbx-hint">{{ t('extensions.fields.mediaEncryptionHint') }}</p>
+            </div>
+            <div>
+              <label class="pbx-label">{{ t('extensions.fields.maxContacts') }}</label>
+              <input v-model.number="form.maxContacts" type="number" min="1" max="10" class="pbx-input font-mono tabular-nums" />
+              <p class="pbx-hint">{{ t('extensions.fields.maxContactsHint') }}</p>
+            </div>
           </div>
+
+          <label
+            v-if="form.endpointType === 'SIP' || form.endpointType === 'BOTH'"
+            class="flex items-start gap-2.5 rounded-lg border border-line bg-canvas p-3.5 text-sm text-ink"
+          >
+            <input v-model="form.mobilePushMode" type="checkbox" class="mt-0.5 h-4 w-4 shrink-0 accent-emerald-600" />
+            <span>
+              <span class="block font-medium text-ink">{{ t('extensions.fields.mobilePushMode') }}</span>
+              <span class="mt-0.5 block text-xs text-ink-muted">{{ t('extensions.fields.mobilePushModeHint') }}</span>
+            </span>
+          </label>
 
           <div>
             <label class="pbx-label">{{ t('extensions.fields.sipPassword') }}</label>

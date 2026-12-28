@@ -235,6 +235,10 @@ fi
 if [ ! -s "${SIMPLEPBX_CONF_DIR}/pjsip_simplepbx.conf" ]; then
     cat > "${SIMPLEPBX_CONF_DIR}/pjsip_simplepbx.conf" <<EOF
 ; Default transports seeded before first SimplePBX config apply
+[global]
+type=global
+keep_alive_interval=30
+
 [transport-udp]
 type=transport
 protocol=udp
@@ -244,6 +248,10 @@ bind=0.0.0.0:5060
 type=transport
 protocol=tcp
 bind=0.0.0.0:5060
+tcp_keepalive_enable=yes
+tcp_keepalive_idle_time=30
+tcp_keepalive_interval_time=10
+tcp_keepalive_probe_count=3
 
 [transport-tls]
 type=transport
@@ -255,6 +263,10 @@ ca_list_file=/etc/ssl/certs/ca-certificates.crt
 verify_server=yes
 method=tlsv1_2
 allow_reload=yes
+tcp_keepalive_enable=yes
+tcp_keepalive_idle_time=30
+tcp_keepalive_interval_time=10
+tcp_keepalive_probe_count=3
 
 [transport-ws]
 type=transport

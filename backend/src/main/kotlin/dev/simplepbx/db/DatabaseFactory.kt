@@ -176,11 +176,18 @@ class DatabaseFactory(val dbFile: Path) : Closeable {
             }
 
             val extColumns = readTableColumns(conn, "extensions")
-            if (extColumns.isNotEmpty() && "media_encryption" !in extColumns) {
-                conn.createStatement().use { stmt ->
-                    stmt.execute("ALTER TABLE extensions ADD COLUMN media_encryption VARCHAR(16) NOT NULL DEFAULT 'none';")
+            if (extColumns.isNotEmpty()) {
+                val extMigrations = listOf(
+                    "media_encryption" to "ALTER TABLE extensions ADD COLUMN media_encryption VARCHAR(16) NOT NULL DEFAULT 'none';",
+                    "max_contacts" to "ALTER TABLE extensions ADD COLUMN max_contacts INTEGER NOT NULL DEFAULT 5;",
+                    "mobile_push_mode" to "ALTER TABLE extensions ADD COLUMN mobile_push_mode INTEGER NOT NULL DEFAULT 0;",
+                )
+                for ((column, sql) in extMigrations) {
+                    if (column !in extColumns) {
+                        conn.createStatement().use { stmt -> stmt.execute(sql) }
+                        logger.info("Migrated extensions: added {} column", column)
+                    }
                 }
-                logger.info("Migrated extensions: added media_encryption column")
             }
 
             val settingsColumns = readTableColumns(conn, "system_settings")

@@ -115,6 +115,8 @@ object ExtensionsTable : Table("extensions") {
     val endpointType = varchar("endpoint_type", 16).default("BOTH")
     val codecs = varchar("codecs", 100).default("opus,g722,alaw,ulaw")
     val mediaEncryption = varchar("media_encryption", 16).default("none")
+    val maxContacts = integer("max_contacts").default(5)
+    val mobilePushMode = bool("mobile_push_mode").default(false)
     val ringTimeout = integer("ring_timeout").default(30)
     val voicemailEnabled = bool("voicemail_enabled").default(true)
     val voicemailPin = varchar("voicemail_pin", 20).default("")

@@ -185,6 +185,8 @@ class ConfigApplyService(
                 endpointType = row[ExtensionsTable.endpointType],
                 codecs = row[ExtensionsTable.codecs],
                 mediaEncryption = row[ExtensionsTable.mediaEncryption],
+                maxContacts = row[ExtensionsTable.maxContacts],
+                mobilePushMode = row[ExtensionsTable.mobilePushMode],
                 ringTimeout = row[ExtensionsTable.ringTimeout],
                 voicemailEnabled = row[ExtensionsTable.voicemailEnabled],
                 voicemailPin = vmPin,
@@ -469,6 +471,7 @@ class ConfigApplyService(
             if (e.endpointType !in allowedExtTypes) throw ApiException.BadRequest("Invalid extension.endpointType")
             AsteriskSanitizer.validateCodecList(e.codecs, "extension.codecs")
             if (e.mediaEncryption.lowercase() !in allowedMediaEncryption) throw ApiException.BadRequest("Invalid extension.mediaEncryption")
+            if (e.maxContacts !in 1..10) throw ApiException.BadRequest("Invalid extension.maxContacts")
             if (e.ringTimeout !in 5..120) throw ApiException.BadRequest("Invalid extension.ringTimeout")
             AsteriskSanitizer.validatePin(e.voicemailPin, "extension.voicemailPin")
             AsteriskSanitizer.validateEmail(e.voicemailEmail, "extension.voicemailEmail")

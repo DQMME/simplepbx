@@ -322,6 +322,9 @@
       "callerIdNumberPlaceholder": "e.g. 49613212345",
       "callerIdNumberHint": "Blank = extension number. External number without spaces/hyphens and without area-code leading 0 (sipgate/1&1: 49613212345, Telekom: +49613212345).",
       "maxContacts": "Max simultaneous contacts",
+      "maxContactsHint": "Default: 5. Multiple simultaneous registrations (e.g. desk phone, mobile, and push proxy) ring in parallel.",
+      "mobilePushMode": "Mobile / push optimization (iOS & Android)",
+      "mobilePushModeHint": "For push-enabled apps like Acrobits Groundwire or Zoiper: disables OPTIONS polling (qualify_frequency=0) and extends registration TTL so sleeping phones are not marked unavailable.",
       "enabled": "Extension enabled",
       "blfEnabled": "Enable BLF / presence hints",
       "callGroup": "Call group",
@@ -348,7 +351,8 @@
       "vm": "VM",
       "dnd": "DND",
       "fwd": "FWD",
-      "blf": "BLF"
+      "blf": "BLF",
+      "push": "PUSH"
     },
     "credentials": {
       "loadBtn": "Load credentials",

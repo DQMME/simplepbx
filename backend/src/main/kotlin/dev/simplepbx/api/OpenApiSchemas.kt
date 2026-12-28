@@ -208,6 +208,11 @@ internal object OpenApiSchemas {
                     "endpointType" to strSchema(enum = listOf("SIP", "WEBRTC", "BOTH"), example = "BOTH"),
                     "codecs" to strSchema(example = "opus,g722,alaw,ulaw"),
                     "mediaEncryption" to strSchema(enum = listOf("none", "sdes", "dtls"), example = "sdes"),
+                    "maxContacts" to intSchema(minimum = 1, maximum = 10, default = 5),
+                    "mobilePushMode" to boolSchema(
+                        default = false,
+                        description = "Optimize SIP AOR for mobile push-proxy clients (disables OPTIONS qualify polling and extends registration TTL)",
+                    ),
                     "ringTimeout" to intSchema(minimum = 5, maximum = 180, default = 30),
                     "voicemailEnabled" to boolSchema(default = true),
                     "hasVoicemailPin" to boolSchema(default = false),
@@ -240,6 +245,11 @@ internal object OpenApiSchemas {
                     "endpointType" to strSchema(enum = listOf("SIP", "WEBRTC", "BOTH"), default = "BOTH"),
                     "codecs" to strSchema(default = "opus,g722,alaw,ulaw"),
                     "mediaEncryption" to strSchema(enum = listOf("none", "sdes", "dtls"), default = "none"),
+                    "maxContacts" to intSchema(minimum = 1, maximum = 10, default = 5),
+                    "mobilePushMode" to boolSchema(
+                        default = false,
+                        description = "Optimize SIP AOR for mobile push-proxy clients (disables OPTIONS qualify polling and extends registration TTL)",
+                    ),
                     "ringTimeout" to intSchema(default = 30),
                     "voicemailEnabled" to boolSchema(default = true),
                     "voicemailPin" to strSchema(),

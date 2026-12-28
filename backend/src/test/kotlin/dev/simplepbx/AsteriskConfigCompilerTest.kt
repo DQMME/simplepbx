@@ -214,7 +214,9 @@ class AsteriskConfigCompilerTest {
 
         val dp = files.getValue("extensions_simplepbx.conf").content
         assertTrue(dp.contains("exten => 100,hint,PJSIP/100&PJSIP/100-webrtc"))
-        assertTrue(dp.contains("PJSIP/100&PJSIP/100-webrtc"))
+        assertTrue(dp.contains("[sub-resolve-contacts]"))
+        assertTrue(dp.contains("Gosub(sub-resolve-contacts,s,1(100|100-webrtc))"))
+        assertTrue(dp.contains("Dial(\${RESOLVED_CONTACTS},25,\${DIALFLAGS})"))
         assertTrue(dp.contains("exten => *43,1,NoOp(Echo test)"))
         assertTrue(dp.contains("Set(_PICKUPMARK=\${ARG1})"))
         assertTrue(dp.contains("@PICKUPMARK"))
@@ -382,7 +384,8 @@ class AsteriskConfigCompilerTest {
         assertTrue(rg1.contains("Answer(300)"))
         assertTrue(rg1.contains("Playback(custom/connkey)"))
         assertTrue(rg1.contains("Set(RG_DIAL_OPTS=tm(default))"))
-        assertTrue(rg1.contains("Dial(PJSIP/100&PJSIP/100-webrtc,30,\${RG_DIAL_OPTS})"))
+        assertTrue(rg1.contains("Gosub(sub-resolve-contacts,s,1(100|100-webrtc))"))
+        assertTrue(rg1.contains("Dial(\${RESOLVED_CONTACTS},30,\${RG_DIAL_OPTS})"))
         assertTrue(rg1.contains("Playback(custom/unavailkey)"))
         assertTrue(rg1.contains("VoiceMail(100@default,s)"))
 
@@ -526,5 +529,140 @@ class AsteriskConfigCompilerTest {
         assertTrue(ivrSection.contains("exten => *,1,NoOp(Flow IVR Option *)"))
         assertTrue(ivrSection.contains("exten => #,1,NoOp(Flow IVR Option #)"))
         assertTrue(ivrSection.contains("Goto(flow-inroute-10,s,n"))
+    }
+
+    @Test
+    fun `compiles mobile and push optimizations with keepalives, AOR tuning, and multi-contact dialing`() {
+        val pos = CallFlowPosition(0.0, 0.0)
+        val snapshot = PbxSnapshot(
+            settings = SystemSettingsDto(sipUdpEnabled = true, sipTcpEnabled = true, sipTlsEnabled = true),
+            trunks = emptyList(),
+            extensions = listOf(
+                ExtensionDto(
+                    id = 1, number = "100", name = "Desk", callerIdName = "Desk", callerIdNumber = "100",
+                    password = "pw1", endpointType = "BOTH", codecs = "opus,g722,alaw,ulaw",
+                    ringTimeout = 25, voicemailEnabled = false, voicemailPin = "",
+                    voicemailEmail = "", voicemailAttach = false, dndEnabled = false,
+                    pickupGroup = "1", callGroup = "1", enabled = true, notes = "",
+                ),
+                ExtensionDto(
+                    id = 2, number = "101", name = "MobilePush", callerIdName = "MobilePush", callerIdNumber = "101",
+                    password = "pw2", endpointType = "BOTH", codecs = "opus,g722,alaw,ulaw",
+                    maxContacts = 7, mobilePushMode = true,
+                    ringTimeout = 30, voicemailEnabled = false, voicemailPin = "",
+                    voicemailEmail = "", voicemailAttach = false, dndEnabled = false,
+                    pickupGroup = "1", callGroup = "1", enabled = true, notes = "",
+                ),
+            ),
+            inboundRoutes = listOf(
+                InboundRouteDto(
+                    id = 1, name = "ExtFlow", trunkId = null, didPattern = "", cidFilter = "", cidPrefix = "",
+                    priority = 1, destination = Destination(DestinationType.HANGUP), enabled = true,
+                    flow = CallFlowDefinition(
+                        version = 1,
+                        nodes = listOf(
+                            CallFlowNode("start", CallFlowNodeType.START, "Start", pos),
+                            CallFlowNode("e1", CallFlowNodeType.EXTENSION, "Mob", pos, CallFlowNodeConfig(extensionId = 2, ringTimeout = 20)),
+                        ),
+                        edges = listOf(CallFlowEdge("edge1", "start", "next", "e1")),
+                    ),
+                ),
+            ),
+            outboundRoutes = emptyList(),
+            ringGroups = listOf(
+                RingGroupDto(
+                    id = 1, number = "600", name = "All", strategy = "RING_ALL",
+                    memberExtensionIds = listOf(1, 2), ringTimeout = 30, cidPrefix = "",
+                    mohClass = "default", failoverDest = Destination(DestinationType.HANGUP), enabled = true,
+                ),
+                RingGroupDto(
+                    id = 2, number = "601", name = "Hunt", strategy = "HUNT",
+                    memberExtensionIds = listOf(1, 2), ringTimeout = 20, cidPrefix = "",
+                    mohClass = "default", failoverDest = Destination(DestinationType.HANGUP), enabled = true,
+                ),
+            ),
+            ivrs = emptyList(),
+            timeGroups = emptyList(),
+            holidays = emptyList(),
+            timeConditions = emptyList(),
+            queues = emptyList(),
+            conferences = emptyList(),
+            audioFiles = emptyList(),
+            mohClasses = listOf(MohClassDto(1, "default", "files")),
+        )
+
+        val files = AsteriskConfigCompiler.compile(snapshot).associateBy { it.name }
+        val pjsip = files.getValue("pjsip_simplepbx.conf").content
+
+        val globalBlock = pjsip.substringAfter("[global]").substringBefore("\n[")
+        assertTrue(globalBlock.contains("type=global"))
+        assertTrue(globalBlock.contains("keep_alive_interval=30"))
+
+        val tcpBlock = pjsip.substringAfter("[transport-tcp]").substringBefore("\n[")
+        val tlsBlock = pjsip.substringAfter("[transport-tls]").substringBefore("\n[")
+        listOf(tcpBlock, tlsBlock).forEach { block ->
+            assertTrue(block.contains("tcp_keepalive_enable=yes"))
+            assertTrue(block.contains("tcp_keepalive_idle_time=30"))
+            assertTrue(block.contains("tcp_keepalive_interval_time=10"))
+            assertTrue(block.contains("tcp_keepalive_probe_count=3"))
+        }
+
+        // Default extension AOR
+        val aor100 = pjsip.substringAfter("[100]\ntype=aor").substringBefore("\n[")
+        assertTrue(aor100.contains("max_contacts=5"))
+        assertTrue(aor100.contains("remove_existing=yes"))
+        assertTrue(aor100.contains("remove_unavailable=yes"))
+        assertTrue(aor100.contains("minimum_expiration=60"))
+        assertTrue(aor100.contains("default_expiration=600"))
+        assertTrue(aor100.contains("maximum_expiration=3600"))
+        assertTrue(aor100.contains("qualify_frequency=30"))
+        assertTrue(aor100.contains("qualify_timeout=5.0"))
+
+        // Mobile push extension SIP AOR
+        val aor101 = pjsip.substringAfter("[101]\ntype=aor").substringBefore("\n[")
+        assertTrue(aor101.contains("max_contacts=7"))
+        assertTrue(aor101.contains("remove_existing=yes"))
+        assertTrue(aor101.contains("remove_unavailable=yes"))
+        assertTrue(aor101.contains("minimum_expiration=60"))
+        assertTrue(aor101.contains("default_expiration=1800"))
+        assertTrue(aor101.contains("maximum_expiration=7200"))
+        assertTrue(aor101.contains("qualify_frequency=0"))
+        assertFalse(aor101.contains("qualify_timeout"))
+
+        // WebRTC AOR keeps active qualify polling
+        val aor101Web = pjsip.substringAfter("[101-webrtc]\ntype=aor").substringBefore("\n[")
+        assertTrue(aor101Web.contains("max_contacts=7"))
+        assertTrue(aor101Web.contains("remove_unavailable=yes"))
+        assertTrue(aor101Web.contains("qualify_frequency=30"))
+        assertTrue(aor101Web.contains("qualify_timeout=5.0"))
+
+        val dp = files.getValue("extensions_simplepbx.conf").content
+        val resolver = dp.substringAfter("[sub-resolve-contacts]").substringBefore("\n[")
+        assertTrue(resolver.contains("PJSIP_DIAL_CONTACTS(\${RC_EP})"))
+        assertFalse(resolver.contains("\${IF("))
+
+        val subDial = dp.substringAfter("[sub-dial-extension]").substringBefore("\n[")
+        assertTrue(subDial.contains("Gosub(sub-resolve-contacts,s,1(100|100-webrtc))"))
+        assertTrue(subDial.contains("Gosub(sub-resolve-contacts,s,1(101|101-webrtc))"))
+        assertTrue(subDial.contains("Dial(\${RESOLVED_CONTACTS},30,\${DIALFLAGS})"))
+
+        val rgAll = dp.substringAfter("[ringgroup-1]").substringBefore("[ringgroup-2]")
+        assertTrue(rgAll.contains("Gosub(sub-resolve-contacts,s,1(100|100-webrtc|101|101-webrtc))"))
+        assertTrue(rgAll.contains("Dial(\${RESOLVED_CONTACTS},30,\${RG_DIAL_OPTS})"))
+        val rgAllLabels = Regex("""same => n\(([^)]+)\),""").findAll(rgAll).map { it.groupValues[1] }.toList()
+        assertEquals(rgAllLabels.size, rgAllLabels.distinct().size, "Duplicate labels in ringgroup-1: $rgAllLabels")
+
+        val rgHunt = dp.substringAfter("[ringgroup-2]").substringBefore("\n[")
+        assertTrue(rgHunt.contains("Gosub(sub-resolve-contacts,s,1(100|100-webrtc))"))
+        assertTrue(rgHunt.contains("Gosub(sub-resolve-contacts,s,1(101|101-webrtc))"))
+        assertTrue(rgHunt.contains("Dial(\${RESOLVED_CONTACTS},10,\${RG_DIAL_OPTS})"))
+        val rgHuntLabels = Regex("""same => n\(([^)]+)\),""").findAll(rgHunt).map { it.groupValues[1] }.toList()
+        assertEquals(rgHuntLabels.size, rgHuntLabels.distinct().size, "Duplicate labels in ringgroup-2: $rgHuntLabels")
+
+        val flowSection = dp.substringAfter("[flow-inroute-1]").substringBefore("\n[")
+        assertTrue(flowSection.contains("Gosub(sub-resolve-contacts,s,1(101|101-webrtc))"))
+        assertTrue(flowSection.contains("Dial(\${RESOLVED_CONTACTS},20,\${CF_DIAL_OPTS})"))
+        val flowLabels = Regex("""same => n\(([^)]+)\),""").findAll(flowSection).map { it.groupValues[1] }.toList()
+        assertEquals(flowLabels.size, flowLabels.distinct().size, "Duplicate labels in flow-inroute-1: $flowLabels")
     }
 }
